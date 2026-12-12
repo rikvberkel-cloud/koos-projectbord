@@ -1,8 +1,9 @@
-/* Koos projectbord, versie 0.1: alleen lezen.
+/* Koos projectbord, versie 0.2.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
-   Schrijft niets naar de kluis. */
+   Wijzigt status en deadline pas na een klik op Wegschrijven, met de diff vooraf.
+   Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
 "use strict";
-const { Plugin, ItemView, TFile } = require("obsidian");
+const { Plugin, ItemView, TFile, TFolder, Notice, Platform } = require("obsidian");
 
 const VIEW = "koos-projectbord";
 const KOLOMMEN = ["Backlog", "Actief", "Afgerond"];
@@ -40,6 +41,43 @@ function taakTekst(regel) {
   return linkTekst(regel.replace(/^\s*[-*]\s*\[.\]\s*/, "").replace(/\s[➕📅⏫🔺🛫✅🔽⏳❌].*$/u, "")).trim();
 }
 
+/* Statusmap op naam: "01. Actief" of "Actief" */
+const STATUSMAP = /^(?:\d+\.\s*)?(Backlog|Actief|Afgerond)$/;
+/* Plan voor verhuizen bij een nieuwe status. pad: pad van de note.
+   buren: namen van de mappen naast de statusmap. Geeft {van, naar, nieuwPad}, {zelfde} of {fout}. */
+function verhuisPlan(pad, nieuw, buren) {
+  const d = pad.split("/");
+  let i = -1;
+  for (let k = d.length - 2; k >= 0; k--) if (STATUSMAP.test(d[k])) { i = k; break; }
+  if (i < 0) return { fout: "Deze note staat niet in een statusmap. Alleen de eigenschap verandert." , alleenEigenschap: true };
+  const huidig = STATUSMAP.exec(d[i])[1];
+  if (huidig === nieuw) return { zelfde: true };
+  const doel = buren.find(n => { const m = STATUSMAP.exec(n); return m && m[1] === nieuw; });
+  const ouder = d.slice(0, i).join("/");
+  if (!doel) return { fout: "Er is geen map voor " + nieuw + " naast " + d[i] + " in " + ouder + ". Er verandert niets." };
+  const van = d.slice(0, i + 2).join("/");
+  const naar = (ouder ? ouder + "/" : "") + doel + "/" + d[i + 1];
+  return { van, naar, nieuwPad: naar + (d.length > i + 2 ? "/" + d.slice(i + 2).join("/") : ""), vanMap: d[i], naarMap: doel };
+}
+/* Diff van frontmatter-regels: zet = {sleutel: nieuwe waarde of ""} */
+function frontmatterDiff(tekst, zet) {
+  const regels = tekst.split("\n");
+  const eind = regels[0] === "---" ? regels.indexOf("---", 1) : -1;
+  const rijen = [];
+  for (const [k, v] of Object.entries(zet)) {
+    const nieuw = k + ":" + (v ? " " + v : "");
+    let gevonden = false;
+    for (let i = 1; i < eind; i++) {
+      if (new RegExp("^" + k + ":").test(regels[i])) {
+        gevonden = true;
+        if (regels[i].trim() !== nieuw) rijen.push({ regel: i + 1, oud: regels[i], nieuw });
+      }
+    }
+    if (!gevonden) rijen.push({ regel: eind > 0 ? eind + 1 : 1, oud: null, nieuw });
+  }
+  return rijen;
+}
+
 function el(tag, cls, tekst, ouder) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -56,6 +94,9 @@ class BordView extends ItemView {
     this.gekozen = null;
     this.projecten = [];
     this.bezig = null;
+    this.wacht = null;
+    this.laatste = null;
+    this.melding = null;
   }
   getViewType() { return VIEW; }
   getDisplayText() { return "Projectbord"; }
@@ -119,7 +160,7 @@ class BordView extends ItemView {
       b.setAttribute("aria-selected", String(this.weergave === k));
       b.onclick = () => { this.weergave = k; this.teken(); };
     }
-    el("span", "kpb-noot", "Versie 0.1 leest alleen", kop);
+    el("span", "kpb-noot", "Wijzigingen pas na Wegschrijven", kop);
 
     const romp = el("div", "kpb-romp", null, root);
     const links = el("div", "kpb-links", null, romp);
@@ -149,6 +190,7 @@ class BordView extends ItemView {
       const items = this.projecten.filter(p => p.status === kol && this.zichtbaar(p))
         .sort((a, b) => (a.deadline || 8.64e15) - (b.deadline || 8.64e15));
       const k = el("div", "kpb-kolom", null, bord);
+      k.dataset.status = kol;
       const h = el("div", "kpb-kolomkop", null, k);
       el("span", null, kol === "Afgerond" ? "Afgerond, laatste " + AFGEROND_DAGEN + " dagen" : kol, h);
       el("span", "kpb-aantal", String(items.length), h);
@@ -168,9 +210,39 @@ class BordView extends ItemView {
     const o = el("div", "kpb-meta", null, c);
     el("span", null, p.open + (p.open === 1 ? " open taak" : " open taken"), o);
     if (p.volgende) el("div", "kpb-volgende", "Volgende: " + p.volgende, c);
-    c.onclick = () => this.kies(p);
     c.ondblclick = () => this.open(p);
     c.onkeydown = e => { if (e.key === "Enter") this.kies(p); };
+    if (Platform && Platform.isMobile) { c.onclick = () => this.kies(p); return; }
+    /* Slepen met de muis: loslaten op een andere kolom stelt een nieuwe status voor */
+    c.onpointerdown = e => {
+      if (e.button !== 0) return;
+      const start = { x: e.clientX, y: e.clientY };
+      let spook = null, doel = null;
+      const beweeg = ev => {
+        if (!spook) {
+          if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+          const r = c.getBoundingClientRect();
+          spook = c.cloneNode(true); spook.classList.add("kpb-spook");
+          spook.style.width = r.width + "px"; document.body.appendChild(spook);
+          spook.dx = start.x - r.left; spook.dy = start.y - r.top; c.classList.add("is-opgetild");
+        }
+        spook.style.left = ev.clientX - spook.dx + "px"; spook.style.top = ev.clientY - spook.dy + "px";
+        this.contentEl.querySelectorAll(".kpb-kolom").forEach(k => k.classList.remove("is-doel"));
+        const onder = document.elementFromPoint(ev.clientX, ev.clientY);
+        doel = onder && onder.closest(".kpb-kolom");
+        if (doel && KOLOMMEN.includes(doel.dataset.status)) doel.classList.add("is-doel"); else doel = null;
+      };
+      const los = () => {
+        document.removeEventListener("pointermove", beweeg);
+        document.removeEventListener("pointerup", los);
+        if (!spook) { this.kies(p); return; }
+        spook.remove(); c.classList.remove("is-opgetild");
+        if (doel && doel.dataset.status !== p.status) this.stel(p, { status: doel.dataset.status });
+        else this.teken();
+      };
+      document.addEventListener("pointermove", beweeg);
+      document.addEventListener("pointerup", los);
+    };
   }
 
   tekenLijst(ouder) {
@@ -194,19 +266,122 @@ class BordView extends ItemView {
     }
   }
 
+  /* Wijziging klaarzetten: nog niets geschreven */
+  async stel(p, zet) {
+    const tekst = await this.app.vault.read(p.file);
+    const rijen = frontmatterDiff(tekst, zet);
+    let plan = null;
+    if (zet.status) {
+      const pad = p.file.path.split("/");
+      let i = -1;
+      for (let k = pad.length - 2; k >= 0; k--) if (STATUSMAP.test(pad[k])) { i = k; break; }
+      const ouder = i >= 0 ? this.app.vault.getAbstractFileByPath(pad.slice(0, i).join("/") || "/") : null;
+      const buren = ouder && ouder.children ? ouder.children.filter(c => c instanceof TFolder || c.children).map(c => c.name) : [];
+      plan = verhuisPlan(p.file.path, zet.status, buren);
+      if (plan.fout && !plan.alleenEigenschap) { this.wacht = null; this.melding = plan.fout; this.gekozen = p.file.path; this.teken(); return; }
+    }
+    if (!rijen.length && !(plan && plan.van)) { this.wacht = null; this.melding = "Er verandert niets."; this.teken(); return; }
+    this.gekozen = p.file.path;
+    this.melding = plan && plan.alleenEigenschap ? plan.fout : null;
+    this.wacht = { pad: p.file.path, zet, rijen, plan: plan && plan.van ? plan : null,
+      terug: Object.fromEntries(Object.keys(zet).map(k => [k, p.fm[k] == null ? "" : String(p.fm[k])])) };
+    this.laatste = null;
+    this.teken();
+  }
+
+  /* Na de klik op Wegschrijven */
+  async schrijf() {
+    const w = this.wacht; if (!w) return;
+    const app = this.app, f = app.vault.getAbstractFileByPath(w.pad);
+    if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; return this.ververs(); }
+    if (w.plan && app.vault.getAbstractFileByPath(w.plan.naar)) {
+      this.melding = "Op " + w.plan.naar + " staat al iets. Er is niets geschreven."; this.wacht = null; return this.teken();
+    }
+    try {
+      await app.fileManager.processFrontMatter(f, fm => {
+        for (const [k, v] of Object.entries(w.zet)) fm[k] = v === "" ? null : v;
+      });
+      /* Een datum blijft een datum: geen aanhalingstekens om YYYY-MM-DD */
+      if (w.zet.deadline) await app.vault.process(f, t => t.replace(/^deadline: ['"](\d{4}-\d{2}-\d{2})['"]\s*$/m, "deadline: $1"));
+      let nieuwPad = w.pad;
+      if (w.plan) {
+        await app.fileManager.renameFile(app.vault.getAbstractFileByPath(w.plan.van), w.plan.naar);
+        nieuwPad = w.plan.nieuwPad;
+      }
+      this.laatste = { pad: nieuwPad, terug: w.terug, wat: w.rijen.map(r => r.nieuw).join(", ") + (w.plan ? ", naar " + w.plan.naarMap : "") };
+      this.gekozen = nieuwPad;
+      this.melding = null;
+      new Notice("Weggeschreven: " + f.basename);
+    } catch (e) {
+      this.melding = "Wegschrijven mislukte: " + (e && e.message ? e.message : e) + ". Kijk de note na.";
+    }
+    this.wacht = null;
+    await this.ververs();
+  }
+
+  tekenWijziging(ouder) {
+    if (this.melding) el("div", "kpb-melding", this.melding, ouder);
+    const w = this.wacht;
+    if (w) {
+      const blok = el("div", "kpb-wacht", null, ouder);
+      el("div", "kpb-wachtkop", "Nog niet weggeschreven", blok);
+      el("div", "kpb-pad", w.pad, blok);
+      const pre = el("div", "kpb-diff", null, blok);
+      for (const r of w.rijen) {
+        if (r.oud != null) el("div", "kpb-min", "- " + r.oud, pre);
+        el("div", "kpb-plus", "+ " + r.nieuw, pre);
+      }
+      if (w.plan) {
+        el("div", "kpb-map", "Verplaatst " + (w.plan.van === w.pad ? "de note" : "de projectmap") + " van " + w.plan.vanMap + " naar " + w.plan.naarMap, blok);
+        el("div", "kpb-pad", w.plan.naar, blok);
+      }
+      const k = el("div", "kpb-knoppen", null, blok);
+      const ja = el("button", "mod-cta", "Wegschrijven", k);
+      ja.onclick = () => this.schrijf();
+      el("button", null, "Annuleren", k).onclick = () => { this.wacht = null; this.melding = null; this.teken(); };
+      return;
+    }
+    const l = this.laatste;
+    if (l && l.pad === this.gekozen) {
+      const blok = el("div", "kpb-klaar", null, ouder);
+      el("div", null, "Weggeschreven: " + l.wat, blok);
+      const p = this.projecten.find(x => x.file.path === l.pad);
+      if (p) el("button", null, "Terugzetten", blok).onclick = () => { this.laatste = null; this.stel(p, l.terug); };
+    }
+  }
+
   tekenPaneel(ouder) {
     const p = this.projecten.find(x => x.file.path === this.gekozen);
-    if (!p) { el("p", "kpb-leeg", "Kies een kaart om de eigenschappen en taken van de note te zien.", ouder); return; }
+    if (!p) { if (this.melding) el("div", "kpb-melding", this.melding, ouder); el("p", "kpb-leeg", "Kies een kaart om de eigenschappen en taken van de note te zien.", ouder); return; }
     el("div", "kpb-paneelnaam", p.naam, ouder);
     el("div", "kpb-pad", p.file.path, ouder);
-    const knop = el("button", "kpb-knop", "Open note", ouder);
-    knop.onclick = () => this.open(p);
+    el("button", "kpb-knop", "Open note", ouder).onclick = () => this.open(p);
+    this.tekenWijziging(ouder);
     el("h4", null, "Eigenschappen", ouder);
     const dl = el("dl", "kpb-props", null, ouder);
+    const bezet = !!this.wacht;
     for (const [k, v] of Object.entries(p.fm)) {
-      if (k === "position") continue;
       el("dt", null, k, dl);
-      el("dd", null, Array.isArray(v) ? v.map(linkTekst).join(", ") : linkTekst(v), dl);
+      const dd = el("dd", null, null, dl);
+      if (k === "status" && KOLOMMEN.includes(p.status)) {
+        const sel = el("select", "dropdown", null, dd);
+        sel.setAttribute("aria-label", "status");
+        for (const s of KOLOMMEN) { const o = el("option", null, s, sel); o.value = s; o.selected = s === p.status; }
+        sel.disabled = bezet;
+        sel.onchange = () => this.stel(p, { status: sel.value });
+      } else if (k === "deadline") {
+        const inp = el("input", null, null, dd);
+        inp.type = "date"; inp.setAttribute("aria-label", "deadline");
+        inp.value = p.deadline ? String(p.fm.deadline).slice(0, 10) : "";
+        inp.disabled = bezet;
+        inp.onchange = () => this.stel(p, { deadline: inp.value });
+      } else dd.textContent = Array.isArray(v) ? v.map(linkTekst).join(", ") : linkTekst(v);
+    }
+    if (!("deadline" in p.fm)) {
+      el("dt", null, "deadline", dl);
+      const inp = el("input", null, null, el("dd", null, null, dl));
+      inp.type = "date"; inp.setAttribute("aria-label", "deadline"); inp.disabled = bezet;
+      inp.onchange = () => this.stel(p, { deadline: inp.value });
     }
     el("h4", null, "Taken", ouder);
     if (!p.taken.length) el("p", "kpb-leeg", "Geen taken in deze note.", ouder);
@@ -219,6 +394,7 @@ class BordView extends ItemView {
   }
 
   kies(p) {
+    if (this.gekozen !== p.file.path) { this.wacht = null; this.melding = null; }
     this.gekozen = p.file.path;
     this.teken();
     /* Op een smal scherm staat het paneel onder het bord: scroll ernaartoe */
@@ -241,4 +417,4 @@ module.exports = class KoosProjectbord extends Plugin {
     ws.revealLeaf(leaf);
   }
 };
-module.exports.__test = { soortVan, taakTekst, linkTekst, BordView };
+module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, BordView };

@@ -52,3 +52,19 @@
 .kpb-volgende { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kpb-link { color: var(--text-accent); text-decoration: none; }
 .kpb-link:hover { text-decoration: underline; }
+.kpb-kolom.is-doel { border-color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.kpb-kaart { touch-action: pan-y; user-select: none; }
+.kpb-kaart.is-opgetild { opacity: .35; }
+.kpb-spook { position: fixed; z-index: 1000; pointer-events: none; opacity: .92; transform: rotate(2deg); box-shadow: var(--shadow-l, 0 10px 30px rgba(0,0,0,.35)); }
+.kpb-wacht, .kpb-klaar, .kpb-melding { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: 10px; margin: 10px 0; background: var(--background-primary); font-size: var(--font-ui-small); }
+.kpb-wacht { border-color: var(--interactive-accent); }
+.kpb-wachtkop { font-weight: 600; margin-bottom: 2px; }
+.kpb-melding { border-color: var(--text-warning, var(--color-orange)); }
+.kpb-diff { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); margin: 6px 0; overflow-x: auto; }
+.kpb-diff div { white-space: pre; padding: 1px 6px; }
+.kpb-min { background: rgba(var(--color-red-rgb, 233, 49, 71), .15); color: var(--text-error); }
+.kpb-plus { background: rgba(var(--color-green-rgb, 8, 185, 78), .15); color: var(--color-green, #08b94e); }
+.kpb-map { margin-top: 6px; }
+.kpb-knoppen { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.kpb-klaar button { margin-top: 6px; }
+.kpb-props select, .kpb-props input { width: 100%; min-width: 0; box-sizing: border-box; }
