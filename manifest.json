@@ -1,0 +1,9 @@
+{
+  "id": "koos-projectbord",
+  "name": "Koos projectbord",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Projectbord, lijst en paneel voor de eigen kluis. Versie 0.1 leest alleen.",
+  "author": "Rik van Berkel",
+  "isDesktopOnly": false
+}
