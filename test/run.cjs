@@ -94,6 +94,17 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
   console.log('7 MOOI afgerond:', JSON.stringify(tel['MOOI-subsidie aanvraag']));
   await p.evaluate(() => { view.kies(view.projecten.find(x => x.naam.startsWith('2026-D'))); });
   await p.screenshot({ path: shot('7-paneel-2026-D') });
+  // 8. Breedte 900: paneel onder het bord, Afgerond in beeld. Daarna paneel verbergen en tonen.
+  await p.setViewportSize({ width: 900, height: 1300 });
+  await p.evaluate(() => { view.gekozen = null; view.teken(); });
+  const afg = await p.locator('.kpb-kolom[data-status="Afgerond"]').boundingBox();
+  console.log('8 afgerond rechts binnen 900:', Math.round(afg.x + afg.width) <= 900);
+  await p.screenshot({ path: shot('8-breedte-900') });
+  await p.setViewportSize({ width: 1400, height: 1300 });
+  await p.click('.kpb-paneelknop');
+  console.log('8 paneel na verbergen:', await p.locator('.kpb-paneel').count(), await p.locator('.kpb-paneelknop').textContent());
+  await p.locator('.kpb-kaart').first().click(); await p.waitForTimeout(100);
+  console.log('8 paneel na kaart kiezen:', await p.locator('.kpb-paneel').count());
   console.log('fouten', errs);
   await b.close();
 })();

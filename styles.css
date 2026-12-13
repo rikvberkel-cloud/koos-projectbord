@@ -1,4 +1,4 @@
-.kpb { padding: 0 !important; display: flex; flex-direction: column; }
+.kpb { padding: 0 !important; display: flex; flex-direction: column; container-type: inline-size; }
 .kpb-kop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--background-modifier-border); }
 .kpb-titel { font-size: var(--font-ui-large); margin: 0 auto 0 0; }
 .kpb-tabs { display: flex; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: 2px; }
@@ -70,3 +70,11 @@
 .kpb-props select, .kpb-props input { width: 100%; min-width: 0; box-sizing: border-box; }
 .kpb-fout { white-space: pre-wrap; font-size: var(--font-ui-smaller); padding: 0 16px; }
 .kpb-bron { display: block; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.kpb-paneelknop { min-height: 32px; }
+.kpb-romp.is-zonder-paneel { grid-template-columns: minmax(0, 1fr); }
+/* Tabblad smaller dan 1100 px: paneel onder het bord, zodat de kolom Afgerond in beeld blijft */
+@container (max-width: 1100px) {
+  .kpb-romp { display: block; overflow: auto; }
+  .kpb-links { overflow: visible; }
+  .kpb-paneel { border-left: 0; border-top: 1px solid var(--background-modifier-border); }
+}

@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.3.
+/* Koos projectbord, versie 0.4.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
@@ -222,11 +222,17 @@ class BordView extends ItemView {
       b.onclick = () => { this.weergave = k; this.teken(); };
     }
     el("span", "kpb-noot", "Wijzigingen pas na Wegschrijven", kop);
+    /* Paneel in- en uitklappen. Een wijziging die wacht op Wegschrijven houdt het paneel open. */
+    const dicht = this.paneelDicht && !this.wacht;
+    const pk = el("button", "kpb-paneelknop", dicht ? "Paneel tonen" : "Paneel verbergen", kop);
+    pk.setAttribute("aria-expanded", String(!dicht));
+    pk.onclick = () => { this.paneelDicht = !dicht; this.teken(); };
 
     const romp = el("div", "kpb-romp", null, root);
     const links = el("div", "kpb-links", null, romp);
     if (this.weergave === "bord") this.tekenBord(links); else this.tekenLijst(links);
-    this.tekenPaneel(el("div", "kpb-paneel", null, romp));
+    if (dicht) romp.classList.add("is-zonder-paneel");
+    else this.tekenPaneel(el("div", "kpb-paneel", null, romp));
   }
 
   deadlineLabel(p) {
@@ -458,10 +464,11 @@ class BordView extends ItemView {
   kies(p) {
     if (this.gekozen !== p.file.path) { this.wacht = null; this.melding = null; }
     this.gekozen = p.file.path;
+    this.paneelDicht = false;
     this.teken();
     /* Op een smal scherm staat het paneel onder het bord: scroll ernaartoe */
     const paneel = this.contentEl.querySelector(".kpb-paneel");
-    if (paneel && this.contentEl.clientWidth < 760) paneel.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (paneel && this.contentEl.clientWidth < 1100) paneel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   /* Niet "open" noemen: dat is de levenscyclus van View in Obsidian en dan draait onOpen nooit */
   openNote(p) { this.app.workspace.getLeaf("tab").openFile(p.file); }
