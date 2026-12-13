@@ -155,7 +155,8 @@ class BordView extends ItemView {
     const map = f.path.split("/").slice(0, -1);
     if (map.length && map[map.length - 1] === f.basename) {
       const pre = map.join("/") + "/";
-      return this.app.vault.getMarkdownFiles().filter(x => x.path.startsWith(pre));
+      const rest = this.app.vault.getMarkdownFiles().filter(x => x.path.startsWith(pre) && x !== f);
+      return [f, ...rest];
     }
     return [f];
   }
