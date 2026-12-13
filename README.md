@@ -2,7 +2,7 @@
 
 Obsidian-plugin voor de eigen kluis van Rik van Berkel: een tabblad met projecten als bord en als lijst, en een paneel met de eigenschappen en taken van de gekozen note.
 
-Versie 0.2 wijzigt status en deadline. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
+Versie 0.5 wijzigt status en deadline. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
 
 ## Wat hij leest
 
@@ -12,7 +12,20 @@ Notes met `type: project` op drie plekken, herkend aan de map op naam:
 - Klantprojecten: `- Klantprojecten/`
 - Business development: `Sales/Business development/`
 
-Archive telt niet mee. Kolommen: Backlog, Actief en Afgerond. Afgerond toont de laatste 30 dagen, gemeten aan `updated`.
+Archive telt niet mee. Kolommen: Backlog, Actief en Afgerond.
+
+## Afgerond
+
+Wegschrijven naar Afgerond zet `afgerond` op de datum van die dag, als `YYYY-MM-DD`. Terugzetten uit Afgerond haalt `afgerond` weer weg. De kolom Afgerond toont de laatste 30 dagen, gemeten aan `afgerond`. Een ouder project zonder dat veld telt met `updated`.
+
+## Taken tellen
+
+Een kaart toont het aantal open taken en de eerstvolgende taak. Hij telt, in deze volgorde:
+
+1. De projectnote zelf, en bij een projectmap de andere notes in die map.
+2. De note uit `lead`, behalve bij een project in Afgerond.
+3. De note of map uit `bron`.
+4. Bij `teken`, zoals 🧳: elke open taak met dat teken in de kluis, behalve Archive.
 
 ## Installeren
 
@@ -20,17 +33,13 @@ Zet `main.js`, `manifest.json` en `styles.css` in `.obsidian/plugins/koos-projec
 
 ## Testen
 
-`node test/run.cjs pad/naar/vault.json` draait de plugin in Chromium met een nagebootste Obsidian-API uit `test/stub.js`, en speelt slepen, wegschrijven, terugzetten, een deadline en een projectmap na. Het JSON-bestand bevat per project het pad, de frontmatter, de regels en de taken. Testdata staat niet in de repo.
+1. `node test/run.cjs pad/naar/vault.json` draait de plugin in Chromium met een nagebootste Obsidian-API uit `test/stub.js`, en speelt slepen, wegschrijven, terugzetten, een deadline en een projectmap na. Het JSON-bestand bevat per project het pad, de frontmatter, de regels en de taken. Testdata staat niet in de repo. Dit vangt rekenfouten, geen fouten in de levenscyclus van Obsidian.
+2. Na elke nieuwe versie: het bord openen in de echte Obsidian op de Mac, via computer use, en kijken of het bord tekent. Pas daarna is een versie klaar.
 
 ## Bouwvolgorde
 
-1. Alleen lezen: bord, lijst en paneel.
-2. Status en deadline wijzigen, met diff en Wegschrijven, en verplaatsen naar de map. Deze versie.
+1. Alleen lezen: bord, lijst en paneel. Klaar in 0.1.
+2. Status en deadline wijzigen, met diff en Wegschrijven, en verplaatsen naar de map. Klaar in 0.2, met `afgerond` in 0.5.
 3. Taken afvinken in het formaat van de Tasks-plugin.
 4. Voorstellen uit Command center goedkeuren en uitvoeren.
 5. Funnelbord met `fase` als kolommen, en de overstap van het Kanban-bord.
-
-## Testen
-
-1. `node test/run.cjs` draait de plugin in Chromium tegen een nagebootste Obsidian. Dat vangt rekenfouten, geen fouten in de levenscyclus van Obsidian.
-2. Na elke nieuwe versie: het bord openen in de echte Obsidian op de Mac, via computer use, en kijken of het bord tekent. Pas daarna is een versie klaar.
