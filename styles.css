@@ -81,3 +81,4 @@
 .kpb-vinkknop { padding: 0; background: transparent; box-shadow: none; cursor: pointer; }
 .kpb-vinkknop:hover:not(:disabled) { border-color: var(--interactive-accent); }
 .kpb-vinkknop:disabled { opacity: .5; cursor: default; }
+.kpb-soorten { flex-wrap: wrap; }

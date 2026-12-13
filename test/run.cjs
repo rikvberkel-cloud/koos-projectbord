@@ -120,6 +120,16 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
   const { afvinkRegel } = await p.evaluate(() => ({}));
   console.log('9 herhalend:', await p.evaluate(() => module.exports.__test.afvinkRegel('- [ ] Elke week 🔁 every week', '2026-12-13').fout));
   console.log('9 blok-id:', await p.evaluate(() => module.exports.__test.afvinkRegel('- [/] Iets ⏫ ^abc-1', '2026-12-13').nieuw));
+  // 10. Wisselen per soort en open taken eerst in het paneel
+  await p.locator('.kpb-soorten .kpb-tab', { hasText: 'Klant' }).click(); await p.waitForTimeout(100);
+  console.log('10 klant kaarten:', await p.locator('.kpb-kaart').allTextContents().then(x => x.map(t => t.slice(0, 25))));
+  console.log('10 knoppen:', await p.locator('.kpb-soorten .kpb-tab').allTextContents());
+  await p.locator('.kpb-tab', { hasText: 'Lijst' }).click(); await p.waitForTimeout(100);
+  console.log('10 lijst rijen:', await p.locator('.kpb-tabel tbody tr').count());
+  await p.locator('.kpb-soorten .kpb-tab', { hasText: 'Alle' }).click(); await p.locator('.kpb-tab', { hasText: 'Bord' }).click();
+  await p.evaluate(() => { view.kies(view.projecten.find(x => x.naam.startsWith('MOOI, REL'))); });
+  console.log('10 paneel volgorde:', await p.locator('.kpb-taken li').allTextContents());
+  await p.screenshot({ path: shot('10-soorten') });
   console.log('fouten', errs);
   await b.close();
 })();

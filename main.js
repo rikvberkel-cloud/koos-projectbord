@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.6.1.
+/* Koos projectbord, versie 0.7.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline, en vinkt taken af, pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
@@ -8,6 +8,8 @@ const { Plugin, ItemView, TFile, TFolder, Notice, Platform } = require("obsidian
 const VIEW = "koos-projectbord";
 const KOLOMMEN = ["Backlog", "Actief", "Afgerond"];
 const AFGEROND_DAGEN = 30;
+const SOORTEN = [["Alle", "Alle"], ["Eigen", "Eigen"], ["Klant", "Klant"], ["Business development", "Business dev."]];
+const isOpen = t => t.status === " " || t.status === "/";
 
 /* De soort volgt uit de map, net als de taakquery in _Projecten - MOCS. Op naam, niet op nummer. */
 function soortVan(pad) {
@@ -242,6 +244,18 @@ class BordView extends ItemView {
       b.setAttribute("aria-selected", String(this.weergave === k));
       b.onclick = () => { this.weergave = k; this.teken(); };
     }
+    /* Wisselen per soort. De keuze blijft bewaard op dit apparaat zolang Obsidian open is. */
+    const soortKeus = this.plugin && this.plugin.soort || "Alle";
+    const st = el("div", "kpb-tabs kpb-soorten", null, kop);
+    st.setAttribute("role", "tablist");
+    st.setAttribute("aria-label", "Soort project");
+    for (const [k, l] of SOORTEN) {
+      const n = k === "Alle" ? this.projecten.length : this.projecten.filter(p => p.soort === k).length;
+      const b = el("button", "kpb-tab", l + " " + n, st);
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(soortKeus === k));
+      b.onclick = () => { if (this.plugin) this.plugin.soort = k; this.teken(); };
+    }
     el("span", "kpb-noot", "Wijzigingen pas na Wegschrijven", kop);
     /* Paneel in- en uitklappen. Een wijziging die wacht op Wegschrijven houdt het paneel open. */
     const dicht = this.paneelDicht && !this.wacht;
@@ -266,6 +280,8 @@ class BordView extends ItemView {
   }
 
   zichtbaar(p) {
+    const soort = this.plugin && this.plugin.soort || "Alle";
+    if (soort !== "Alle" && p.soort !== soort) return false;
     if (p.status !== "Afgerond") return true;
     /* De datum van afronden telt. Zonder afgerond, bij oudere projecten, telt updated. */
     const d = leesDatum(p.fm.afgerond) || p.bijgewerkt;
@@ -341,7 +357,8 @@ class BordView extends ItemView {
     const kop = el("tr", null, null, el("thead", null, null, t));
     for (const h of ["Project", "Soort", "Status", "Deadline", "Organisatie", "Open"]) el("th", null, h, kop);
     const tb = el("tbody", null, null, t);
-    const rijen = [...this.projecten].sort((a, b) => (a.deadline || 8.64e15) - (b.deadline || 8.64e15));
+    const soort = this.plugin && this.plugin.soort || "Alle";
+    const rijen = this.projecten.filter(p => soort === "Alle" || p.soort === soort).sort((a, b) => (a.deadline || 8.64e15) - (b.deadline || 8.64e15));
     for (const p of rijen) {
       const tr = el("tr", p.file.path === this.gekozen ? "is-gekozen" : null, null, tb);
       const a = el("a", "kpb-link", p.naam, el("td", null, null, tr));
@@ -499,6 +516,8 @@ class BordView extends ItemView {
     el("div", "kpb-pad", p.file.path, ouder);
     el("button", "kpb-knop", "Open note", ouder).onclick = () => this.openNote(p);
     this.tekenWijziging(ouder);
+    /* Open taken eerst, boven de eigenschappen */
+    const takenBlok = el("div", "kpb-takenblok", null, ouder);
     el("h4", null, "Eigenschappen", ouder);
     const dl = el("dl", "kpb-props", null, ouder);
     const bezet = !!this.wacht;
@@ -525,10 +544,13 @@ class BordView extends ItemView {
       inp.type = "date"; inp.setAttribute("aria-label", "deadline"); inp.disabled = bezet;
       inp.onchange = () => this.stel(p, { deadline: inp.value });
     }
-    el("h4", null, "Taken", ouder);
+    ouder = takenBlok;
+    el("h4", null, "Taken, " + p.open + " open", ouder);
     if (!p.taken.length) el("p", "kpb-leeg", "Geen taken bij dit project.", ouder);
     const ul = el("ul", "kpb-taken", null, ouder);
-    for (const t of p.taken) {
+    /* Open taken eerst, in hun eigen volgorde. Daarna afgevinkt en vervallen. */
+    const gesorteerd = [...p.taken.filter(isOpen), ...p.taken.filter(t => !isOpen(t))];
+    for (const t of gesorteerd) {
       const li = el("li", t.status === "x" || t.status === "-" ? "is-klaar" : null, null, ul);
       if (t.status === " " || t.status === "/") {
         const b = el("button", "kpb-vink kpb-vinkknop", "", li);

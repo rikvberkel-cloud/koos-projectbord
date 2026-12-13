@@ -2,7 +2,7 @@
 
 Obsidian-plugin voor de eigen kluis van Rik van Berkel: een tabblad met projecten als bord en als lijst, en een paneel met de eigenschappen en taken van de gekozen note.
 
-Versie 0.6.1 wijzigt status en deadline en vinkt taken af. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
+Versie 0.7 wijzigt status en deadline en vinkt taken af. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
 
 ## Wat hij leest
 
@@ -13,6 +13,14 @@ Notes met `type: project` op drie plekken, herkend aan de map op naam:
 - Business development: `Sales/Business development/`
 
 Archive telt niet mee. Kolommen: Backlog, Actief en Afgerond.
+
+## Wisselen per soort
+
+Bovenaan staan de knoppen Alle, Eigen, Klant en Business dev., met het aantal projecten. Bord en lijst tonen dan alleen die soort. De keuze blijft staan zolang Obsidian open is.
+
+## Paneel
+
+Het paneel toont eerst de taken, met de open taken bovenaan, en daaronder de eigenschappen.
 
 ## Afgerond
 
