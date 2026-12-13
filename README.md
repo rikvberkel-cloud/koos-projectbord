@@ -2,7 +2,7 @@
 
 Obsidian-plugin voor de eigen kluis van Rik van Berkel: een tabblad met projecten als bord en als lijst, en een paneel met de eigenschappen en taken van de gekozen note.
 
-Versie 0.5 wijzigt status en deadline. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
+Versie 0.6 wijzigt status en deadline en vinkt taken af. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
 
 ## Wat hij leest
 
@@ -27,6 +27,10 @@ Een kaart toont het aantal open taken en de eerstvolgende taak. Hij telt, in dez
 3. De note of map uit `bron`.
 4. Bij `teken`, zoals 🧳: elke open taak met dat teken in de kluis, behalve Archive.
 
+## Taken afvinken
+
+In het paneel heeft elke open taak een vakje. Een klik zet de wijziging klaar: `[x]` en `✅` met de datum van vandaag, in het formaat van de Tasks-plugin, vóór een blokverwijzing `^id`. De diff toont de oude en de nieuwe regel. Pas Wegschrijven verandert de note, en alleen als de regel nog precies zo staat. Terugzetten zet de regel terug. Een herhalende taak met 🔁 vink je af in de note zelf, want alleen Tasks maakt de volgende keer aan.
+
 ## Installeren
 
 Zet `main.js`, `manifest.json` en `styles.css` in `.obsidian/plugins/koos-projectbord/` van de kluis en zet de plugin aan onder Instellingen, Community plugins. Open het bord met het pictogram in de linkerbalk, de opdracht "Projectbord openen", een link `[Projectbord](obsidian://koos-projectbord)` in een note, of een codeblok met de taal `projectbord`, dat een knop toont. Lukt openen niet, dan staat de fout in het tabblad en in `data.json` van de plugin.
@@ -40,6 +44,6 @@ Zet `main.js`, `manifest.json` en `styles.css` in `.obsidian/plugins/koos-projec
 
 1. Alleen lezen: bord, lijst en paneel. Klaar in 0.1.
 2. Status en deadline wijzigen, met diff en Wegschrijven, en verplaatsen naar de map. Klaar in 0.2, met `afgerond` in 0.5.
-3. Taken afvinken in het formaat van de Tasks-plugin.
+3. Taken afvinken in het formaat van de Tasks-plugin. Klaar in 0.6.
 4. Voorstellen uit Command center goedkeuren en uitvoeren.
 5. Funnelbord met `fase` als kolommen, en de overstap van het Kanban-bord.

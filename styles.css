@@ -61,7 +61,7 @@
 .kpb-wachtkop { font-weight: 600; margin-bottom: 2px; }
 .kpb-melding { border-color: var(--text-warning, var(--color-orange)); }
 .kpb-diff { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); margin: 6px 0; overflow-x: auto; }
-.kpb-diff div { white-space: pre; padding: 1px 6px; }
+.kpb-diff div { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 6px; }
 .kpb-min { background: rgba(var(--color-red-rgb, 233, 49, 71), .15); color: var(--text-error); }
 .kpb-plus { background: rgba(var(--color-green-rgb, 8, 185, 78), .15); color: var(--color-green, #08b94e); }
 .kpb-map { margin-top: 6px; }
@@ -78,3 +78,6 @@
   .kpb-links { overflow: visible; }
   .kpb-paneel { border-left: 0; border-top: 1px solid var(--background-modifier-border); }
 }
+.kpb-vinkknop { padding: 0; background: transparent; box-shadow: none; cursor: pointer; }
+.kpb-vinkknop:hover:not(:disabled) { border-color: var(--interactive-accent); }
+.kpb-vinkknop:disabled { opacity: .5; cursor: default; }

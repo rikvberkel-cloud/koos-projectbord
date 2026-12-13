@@ -1,6 +1,6 @@
-/* Koos projectbord, versie 0.5.
+/* Koos projectbord, versie 0.6.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
-   Wijzigt status en deadline pas na een klik op Wegschrijven, met de diff vooraf.
+   Wijzigt status en deadline, en vinkt taken af, pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
 "use strict";
 const { Plugin, ItemView, TFile, TFolder, Notice, Platform } = require("obsidian");
@@ -39,6 +39,18 @@ function linkTekst(v) {
 /* Taaktekst zonder Tasks-metadata, zoals de kopregel in het projectsjabloon */
 function taakTekst(regel) {
   return linkTekst(regel.replace(/^\s*[-*]\s*\[.\]\s*/, "").replace(/\s[➕📅⏫🔺🛫✅🔽⏳❌].*$/u, "")).trim();
+}
+
+function isoDatum(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+/* Afvinken in het formaat van de Tasks-plugin: [x] en ✅ met de datum, vóór een blokverwijzing ^id.
+   Een herhalende taak (🔁) weigert hij: de volgende keer maakt alleen Tasks zelf aan. */
+function afvinkRegel(ruw, datum) {
+  if (!/^\s*[-*]\s*\[[ /]\]/.test(ruw)) return { fout: "Deze taak is niet open." };
+  if (ruw.includes("🔁")) return { fout: "Een herhalende taak vink je af in de note zelf, zodat Tasks de volgende aanmaakt." };
+  let regel = ruw.replace(/^(\s*[-*]\s*)\[[ /]\]/, "$1[x]").replace(/\s+$/, "");
+  const blok = regel.match(/\s\^[\w-]+$/);
+  const kern = blok ? regel.slice(0, blok.index) : regel;
+  return { nieuw: kern + " ✅ " + datum + (blok ? blok[0] : "") };
 }
 
 /* Statusmap op naam: "01. Actief" of "Actief" */
@@ -339,7 +351,7 @@ class BordView extends ItemView {
   async stel(p, zet) {
     /* Naar Afgerond: de datum van vandaag in afgerond. Terug uit Afgerond: afgerond leeg. */
     if (zet.status && !("afgerond" in zet)) {
-      if (zet.status === "Afgerond" && p.status !== "Afgerond") { const d = vandaag(); zet = Object.assign({}, zet, { afgerond: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") }); }
+      if (zet.status === "Afgerond" && p.status !== "Afgerond") { const d = vandaag(); zet = Object.assign({}, zet, { afgerond: isoDatum(d) }); }
       else if (zet.status !== "Afgerond" && p.fm.afgerond) zet = Object.assign({}, zet, { afgerond: "" });
     }
     const tekst = await this.app.vault.read(p.file);
@@ -363,9 +375,50 @@ class BordView extends ItemView {
     this.teken();
   }
 
+  /* Taak afvinken of terugzetten klaarzetten: één regel, nog niets geschreven */
+  stelTaak(p, t, oud, nieuw) {
+    this.gekozen = p.file.path;
+    this.melding = null;
+    this.laatste = null;
+    this.wacht = { pad: t.file.path, taak: { regel: t.regel, oud, nieuw }, rijen: [{ regel: t.regel, oud, nieuw }], plan: null };
+    this.teken();
+  }
+  vink(p, t) {
+    const r = afvinkRegel(t.ruw, isoDatum(vandaag()));
+    if (r.fout) { this.wacht = null; this.melding = r.fout; this.gekozen = p.file.path; return this.teken(); }
+    this.stelTaak(p, t, t.ruw, r.nieuw);
+  }
+
+  /* Na de klik op Wegschrijven bij een taak: alleen als de regel nog precies zo staat */
+  async schrijfTaak(w) {
+    const app = this.app, f = app.vault.getAbstractFileByPath(w.pad);
+    if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; return this.ververs(); }
+    let gelukt = false;
+    try {
+      await app.vault.process(f, tekst => {
+        const regels = tekst.split("\n");
+        const i = w.taak.regel - 1;
+        if (regels[i] !== w.taak.oud) return tekst;
+        regels[i] = w.taak.nieuw; gelukt = true;
+        return regels.join("\n");
+      });
+      if (gelukt) {
+        this.laatste = { pad: this.gekozen, wat: "taak in " + f.basename, taak: { pad: w.pad, regel: w.taak.regel, oud: w.taak.nieuw, nieuw: w.taak.oud } };
+        this.melding = null;
+        new Notice("Weggeschreven: " + f.basename);
+      } else this.melding = "De regel in " + f.basename + " is intussen veranderd. Er is niets geschreven.";
+    } catch (e) {
+      this.melding = "Wegschrijven mislukte: " + (e && e.message ? e.message : e) + ". Kijk de note na.";
+    }
+    this.wacht = null;
+    this.cache && this.cache.delete(w.pad);
+    await this.ververs();
+  }
+
   /* Na de klik op Wegschrijven */
   async schrijf() {
     const w = this.wacht; if (!w) return;
+    if (w.taak) return this.schrijfTaak(w);
     const app = this.app, f = app.vault.getAbstractFileByPath(w.pad);
     if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; return this.ververs(); }
     if (w.plan && app.vault.getAbstractFileByPath(w.plan.naar)) {
@@ -405,6 +458,7 @@ class BordView extends ItemView {
         if (r.oud != null) el("div", "kpb-min", "- " + r.oud, pre);
         el("div", "kpb-plus", "+ " + r.nieuw, pre);
       }
+      if (w.taak) el("div", "kpb-map", "Regel " + w.taak.regel + ": " + (w.taak.nieuw.includes("[x]") ? "afvinken" : "terug naar open"), blok);
       if (w.plan) {
         el("div", "kpb-map", "Verplaatst " + (w.plan.van === w.pad ? "de note" : "de projectmap") + " van " + w.plan.vanMap + " naar " + w.plan.naarMap, blok);
         el("div", "kpb-pad", w.plan.naar, blok);
@@ -420,7 +474,12 @@ class BordView extends ItemView {
       const blok = el("div", "kpb-klaar", null, ouder);
       el("div", null, "Weggeschreven: " + l.wat, blok);
       const p = this.projecten.find(x => x.file.path === l.pad);
-      if (p) el("button", null, "Terugzetten", blok).onclick = () => { this.laatste = null; this.stel(p, l.terug); };
+      if (p && l.taak) el("button", null, "Terugzetten", blok).onclick = () => {
+        const t = { file: this.app.vault.getAbstractFileByPath(l.taak.pad), regel: l.taak.regel };
+        if (!t.file) { this.melding = "De note is verplaatst of weg."; this.laatste = null; return this.teken(); }
+        this.stelTaak(p, t, l.taak.oud, l.taak.nieuw);
+      };
+      else if (p) el("button", null, "Terugzetten", blok).onclick = () => { this.laatste = null; this.stel(p, l.terug); };
     }
   }
 
@@ -462,7 +521,13 @@ class BordView extends ItemView {
     const ul = el("ul", "kpb-taken", null, ouder);
     for (const t of p.taken) {
       const li = el("li", t.status === "x" || t.status === "-" ? "is-klaar" : null, null, ul);
-      el("span", "kpb-vink", t.status === "x" ? "✓" : t.status === "-" ? "–" : "", li);
+      if (t.status === " " || t.status === "/") {
+        const b = el("button", "kpb-vink kpb-vinkknop", "", li);
+        b.setAttribute("aria-label", "Afvinken: " + t.tekst);
+        b.title = "Afvinken";
+        b.disabled = bezet;
+        b.onclick = () => this.vink(p, t);
+      } else el("span", "kpb-vink", t.status === "x" ? "✓" : t.status === "-" ? "–" : "", li);
       const tk = el("span", null, t.tekst, li);
       if (t.file && t.file !== p.file) el("span", "kpb-bron", t.file.basename, tk);
     }
@@ -507,4 +572,4 @@ module.exports = class KoosProjectbord extends Plugin {
     }
   }
 };
-module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, BordView };
+module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, afvinkRegel, BordView };
