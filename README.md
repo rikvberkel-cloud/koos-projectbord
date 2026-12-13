@@ -2,7 +2,7 @@
 
 Obsidian-plugin voor de eigen kluis van Rik van Berkel: een tabblad met projecten als bord en als lijst, en een paneel met de eigenschappen en taken van de gekozen note.
 
-Versie 0.6 wijzigt status en deadline en vinkt taken af. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
+Versie 0.6.1 wijzigt status en deadline en vinkt taken af. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
 
 ## Wat hij leest
 

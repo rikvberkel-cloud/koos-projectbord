@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.6.
+/* Koos projectbord, versie 0.6.1.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline, en vinkt taken af, pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
@@ -222,6 +222,15 @@ class BordView extends ItemView {
 
   teken() {
     const root = this.contentEl;
+    /* Bewaar de scrollstand, zodat het bord niet naar boven springt bij een klik in het paneel */
+    const y = root.scrollTop || 0;
+    this.tekenInhoud(root);
+    root.scrollTop = y;
+    const wacht = root.querySelector(".kpb-wacht");
+    if (wacht && wacht.scrollIntoView) wacht.scrollIntoView({ block: "nearest" });
+  }
+
+  tekenInhoud(root) {
     root.empty ? root.empty() : (root.innerHTML = "");
     const kop = el("div", "kpb-kop", null, root);
     el("h2", "kpb-titel", "Projectbord", kop);
