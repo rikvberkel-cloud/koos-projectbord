@@ -104,13 +104,24 @@ class BordView extends ItemView {
 
   async onOpen() {
     this.contentEl.addClass("kpb");
-    await this.ververs();
-    const later = () => { clearTimeout(this.bezig); this.bezig = setTimeout(() => this.ververs(), 300); };
+    try { await this.ververs(); } catch (e) { this.toonFout(e); }
+    const later = () => { clearTimeout(this.bezig); this.bezig = setTimeout(() => this.ververs().catch(e => this.toonFout(e)), 300); };
     this.registerEvent(this.app.metadataCache.on("changed", later));
     this.registerEvent(this.app.vault.on("rename", later));
     this.registerEvent(this.app.vault.on("delete", later));
   }
   async onClose() { clearTimeout(this.bezig); }
+
+  /* Een fout blijft zichtbaar in het tabblad en komt in data.json van de plugin, zodat hij na te lezen is */
+  toonFout(e) {
+    const tekst = String((e && e.stack) || e);
+    console.error("Koos projectbord", e);
+    const root = this.contentEl;
+    root.empty ? root.empty() : (root.innerHTML = "");
+    el("h3", null, "Het projectbord kon niet laden", root);
+    el("pre", "kpb-fout", tekst, root);
+    if (this.plugin && this.plugin.saveData) this.plugin.saveData({ fout: tekst, tijd: new Date().toString() }).catch(() => {});
+  }
 
   async verzamel() {
     const app = this.app, uit = [];
@@ -409,12 +420,25 @@ module.exports = class KoosProjectbord extends Plugin {
     this.registerView(VIEW, leaf => new BordView(leaf, this));
     this.addRibbonIcon("kanban-square", "Projectbord openen", () => this.activeer());
     this.addCommand({ id: "open-projectbord", name: "Projectbord openen", callback: () => this.activeer() });
+    /* Link in een note: [Projectbord](obsidian://koos-projectbord) */
+    this.registerObsidianProtocolHandler("koos-projectbord", () => this.activeer());
+    /* Knop in een note: een codeblok met de taal projectbord */
+    this.registerMarkdownCodeBlockProcessor("projectbord", (bron, el) => {
+      const knop = el.createEl("button", { text: "Open het projectbord", cls: "mod-cta" });
+      knop.onclick = () => this.activeer();
+    });
   }
   async activeer() {
-    const ws = this.app.workspace;
-    let leaf = ws.getLeavesOfType(VIEW)[0];
-    if (!leaf) { leaf = ws.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true }); }
-    ws.revealLeaf(leaf);
+    try {
+      const ws = this.app.workspace;
+      let leaf = ws.getLeavesOfType(VIEW)[0];
+      if (!leaf) { leaf = ws.getLeaf("tab"); await leaf.setViewState({ type: VIEW, active: true }); }
+      await ws.revealLeaf(leaf);
+    } catch (e) {
+      console.error("Koos projectbord", e);
+      new Notice("Projectbord openen mislukte: " + (e && e.message ? e.message : e));
+      await this.saveData({ fout: String((e && e.stack) || e), tijd: new Date().toString() }).catch(() => {});
+    }
   }
 };
 module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, BordView };

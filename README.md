@@ -16,7 +16,7 @@ Archive telt niet mee. Kolommen: Backlog, Actief en Afgerond. Afgerond toont de 
 
 ## Installeren
 
-Zet `main.js`, `manifest.json` en `styles.css` in `.obsidian/plugins/koos-projectbord/` van de kluis en zet de plugin aan onder Instellingen, Community plugins. Open het bord met het pictogram in de linkerbalk of de opdracht "Projectbord openen".
+Zet `main.js`, `manifest.json` en `styles.css` in `.obsidian/plugins/koos-projectbord/` van de kluis en zet de plugin aan onder Instellingen, Community plugins. Open het bord met het pictogram in de linkerbalk, de opdracht "Projectbord openen", een link `[Projectbord](obsidian://koos-projectbord)` in een note, of een codeblok met de taal `projectbord`, dat een knop toont. Lukt openen niet, dan staat de fout in het tabblad en in `data.json` van de plugin.
 
 ## Testen
 
