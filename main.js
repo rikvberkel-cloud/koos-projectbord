@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.2.2.
+/* Koos projectbord, versie 0.3.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
@@ -123,22 +123,71 @@ class BordView extends ItemView {
     if (this.plugin && this.plugin.saveData) this.plugin.saveData({ fout: tekst, tijd: new Date().toString() }).catch(() => {});
   }
 
+  /* Taken van één note, met de tekst van de regel. Gecachet op mtime, zodat verversen snel blijft. */
+  async takenVan(f) {
+    this.cache = this.cache || new Map();
+    const c = this.cache.get(f.path), mtime = f.stat ? f.stat.mtime : 0;
+    if (c && c.mtime === mtime && mtime) return c.taken;
+    const meta = this.app.metadataCache.getFileCache(f);
+    const items = ((meta && meta.listItems) || []).filter(li => li.task !== undefined);
+    let regels = [];
+    if (items.length) regels = (await this.app.vault.cachedRead(f)).split("\n");
+    const taken = items.map(li => {
+      const ruw = regels[li.position.start.line] || "";
+      return { status: li.task, ruw, tekst: taakTekst(ruw), regel: li.position.start.line + 1, file: f };
+    });
+    this.cache.set(f.path, { mtime, taken });
+    return taken;
+  }
+
+  /* Een link uit een eigenschap, zoals "[[Lead - MOOI]]", wordt een bestand. Een mapnote geeft alle notes in zijn map. */
+  bronnenVan(waarde, vanPad) {
+    const uit = [];
+    for (const v of [].concat(waarde || [])) {
+      const m = String(v).match(/\[\[([^\]|#]+)/);
+      if (!m) continue;
+      const f = this.app.metadataCache.getFirstLinkpathDest(m[1].trim(), vanPad);
+      if (f) uit.push(...this.mapOfNote(f));
+    }
+    return uit;
+  }
+  mapOfNote(f) {
+    const map = f.path.split("/").slice(0, -1);
+    if (map.length && map[map.length - 1] === f.basename) {
+      const pre = map.join("/") + "/";
+      return this.app.vault.getMarkdownFiles().filter(x => x.path.startsWith(pre));
+    }
+    return [f];
+  }
+
   async verzamel() {
-    const app = this.app, uit = [];
-    for (const f of app.vault.getMarkdownFiles()) {
+    const app = this.app, uit = [], alle = app.vault.getMarkdownFiles();
+    const projecten = [];
+    for (const f of alle) {
       const soort = soortVan(f.path);
       if (!soort) continue;
       const cache = app.metadataCache.getFileCache(f);
       const fm = cache && cache.frontmatter;
-      if (!fm || fm.type !== "project") continue;
-      const taken = (cache.listItems || []).filter(li => li.task !== undefined);
-      let regels = null;
-      if (taken.length) regels = (await app.vault.cachedRead(f)).split("\n");
-      const lijst = taken.map(li => ({
-        status: li.task,
-        tekst: regels ? taakTekst(regels[li.position.start.line] || "") : "",
-        regel: li.position.start.line + 1,
-      }));
+      if (fm && fm.type === "project") projecten.push({ f, soort, fm });
+    }
+    /* Taken met een teken, zoals 🧳, uit de hele kluis behalve Archive. Alleen als een project een teken heeft. */
+    const tekens = [...new Set(projecten.map(p => p.fm.teken).filter(Boolean).map(String))];
+    const metTeken = {};
+    if (tekens.length) {
+      for (const f of alle) {
+        if (/ARCHIVE\//i.test(f.path)) continue;
+        for (const t of await this.takenVan(f)) for (const k of tekens) if (t.ruw.includes(k)) (metTeken[k] = metTeken[k] || []).push(t);
+      }
+    }
+    for (const { f, soort, fm } of projecten) {
+      /* Eerst de note zelf, dan de rest van een projectmap, dan lead en bron, dan de taken met het teken. Lead telt niet bij Afgerond. */
+      const bestanden = [f, ...this.mapOfNote(f)];
+      if (fm.status !== "Afgerond") bestanden.push(...this.bronnenVan(fm.lead, f.path));
+      bestanden.push(...this.bronnenVan(fm.bron, f.path));
+      const gezien = new Set(), lijst = [];
+      const voeg = t => { const k = t.file.path + ":" + t.regel; if (!gezien.has(k)) { gezien.add(k); lijst.push(t); } };
+      for (const b of bestanden) for (const t of await this.takenVan(b)) voeg(t);
+      if (fm.teken) for (const t of metTeken[String(fm.teken)] || []) voeg(t);
       const open = lijst.filter(t => t.status === " " || t.status === "/");
       uit.push({
         file: f, naam: f.basename, soort, fm,
@@ -395,12 +444,13 @@ class BordView extends ItemView {
       inp.onchange = () => this.stel(p, { deadline: inp.value });
     }
     el("h4", null, "Taken", ouder);
-    if (!p.taken.length) el("p", "kpb-leeg", "Geen taken in deze note.", ouder);
+    if (!p.taken.length) el("p", "kpb-leeg", "Geen taken bij dit project.", ouder);
     const ul = el("ul", "kpb-taken", null, ouder);
     for (const t of p.taken) {
       const li = el("li", t.status === "x" || t.status === "-" ? "is-klaar" : null, null, ul);
       el("span", "kpb-vink", t.status === "x" ? "✓" : t.status === "-" ? "–" : "", li);
-      el("span", null, t.tekst, li);
+      const tk = el("span", null, t.tekst, li);
+      if (t.file && t.file !== p.file) el("span", "kpb-bron", t.file.basename, tk);
     }
   }
 

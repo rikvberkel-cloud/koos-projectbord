@@ -69,3 +69,4 @@
 .kpb-klaar button { margin-top: 6px; }
 .kpb-props select, .kpb-props input { width: 100%; min-width: 0; box-sizing: border-box; }
 .kpb-fout { white-space: pre-wrap; font-size: var(--font-ui-smaller); padding: 0 16px; }
+.kpb-bron { display: block; font-size: var(--font-ui-smaller); color: var(--text-faint); }

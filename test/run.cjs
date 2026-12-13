@@ -6,7 +6,22 @@ const { chromium } = require('playwright');
 const dataFile = process.argv[2] || path.join(__dirname, 'data/vault.json');
 const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../styles.css'), 'utf8');
-const data = fs.readFileSync(dataFile, 'utf8');
+const basis = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+// Extra notes voor lead, bron en teken: lead van MOOI, een reismap met een mapnote, een werktaak met 🧳 en project 2026-D.
+const note = (p, fm, taken) => {
+  const lines = ['---', ...Object.entries(fm).map(([k, v]) => k + ': ' + v), '---', ''];
+  const tasks = taken.map(([st, t]) => { lines.push('- [' + st + '] ' + t); return { line: lines.length - 1, status: st }; });
+  return { path: p, fm, lines, tasks };
+};
+basis.push(
+  note('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - REL Groep BV - MOOI.md', { type: 'lead' }, [[' ', 'Leadtaak MOOI ⏫ ➕ 2026-12-10'], ['x', 'Oude leadtaak ✅ 2026-12-01']]),
+  note('05 - PERSOONLIJK/Reizen/20261218 - Reis/20261218 - Reis.md', { type: 'reis' }, [[' ', 'Reisverzekering checken ⏫ ➕ 2026-12-12']]),
+  note('05 - PERSOONLIJK/Reizen/20261218 - Reis/Reis, vluchten.md', { type: 'note' }, [[' ', 'Inchecken heen ➕ 2026-12-12']]),
+  note('04 - BEDRIJF/04.5 - Cash/_Cash - MOCS.md', { type: 'moc' }, [[' ', 'Maandafsluiting november 🧳 ⏫ 📅 2026-12-14'], [' ', 'Iets zonder teken']]),
+  note('99 - ARCHIVE/Oud.md', { type: 'note' }, [[' ', 'Gearchiveerd 🧳']]),
+  note('03 - PROJECTS/01. Actief/2026-D - Klaar voor Marokko.md', { type: 'project', status: 'Actief', deadline: '2026-12-18', teken: '🧳', bron: '"[[20261218 - Reis]]"' }, []),
+);
+const data = JSON.stringify(basis);
 const stub = fs.readFileSync(path.join(__dirname, 'stub.js'), 'utf8').replace('__DATA__', () => data);
 const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 body.theme-dark{--background-primary:#1e1e1e;--background-secondary:#262626;--background-modifier-border:#363636;--background-modifier-hover:#2f2f2f;--text-normal:#dadada;--text-muted:#999;--text-faint:#666;--text-error:#fb464c;--text-warning:#e0a84a;--text-accent:#a68af9;--interactive-accent:#8b6cef;--color-green:#44cf6e;--radius-s:4px;--radius-m:8px;--font-ui-smaller:12px;--font-ui-small:13px;--font-ui-large:20px;--font-monospace:ui-monospace,Menlo,monospace;background:var(--background-primary);color:var(--text-normal);font:14px system-ui;margin:0}
@@ -23,7 +38,7 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
 
 (async () => {
   const b = await chromium.launch(); const errs = [];
-  const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+  const p = await b.newPage({ viewport: { width: 1400, height: 1300 } });
   p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + path.join(__dirname, 'out/harness.html'));
   await p.waitForFunction(() => window.klaar || window.fout, null, { timeout: 5000 });
@@ -73,6 +88,12 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
   await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(100);
   console.log('6 breedte 390:', await p.evaluate(() => document.documentElement.scrollWidth));
   await p.screenshot({ path: shot('2-iphone') });
+  const tel = await p.evaluate(() => { const o = {}; for (const x of view.projecten) o[x.naam] = { open: x.open, volgende: x.volgende, uit: x.taken.map(t => t.file.basename + ': ' + t.tekst) }; return o; });
+  console.log('7 2026-D:', JSON.stringify(tel['2026-D - Klaar voor Marokko']));
+  console.log('7 MOOI:', JSON.stringify(tel['MOOI, REL Groep']));
+  console.log('7 MOOI afgerond:', JSON.stringify(tel['MOOI-subsidie aanvraag']));
+  await p.evaluate(() => { view.kies(view.projecten.find(x => x.naam.startsWith('2026-D'))); });
+  await p.screenshot({ path: shot('7-paneel-2026-D') });
   console.log('fouten', errs);
   await b.close();
 })();
