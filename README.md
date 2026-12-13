@@ -29,3 +29,8 @@ Zet `main.js`, `manifest.json` en `styles.css` in `.obsidian/plugins/koos-projec
 3. Taken afvinken in het formaat van de Tasks-plugin.
 4. Voorstellen uit Command center goedkeuren en uitvoeren.
 5. Funnelbord met `fase` als kolommen, en de overstap van het Kanban-bord.
+
+## Testen
+
+1. `node test/run.cjs` draait de plugin in Chromium tegen een nagebootste Obsidian. Dat vangt rekenfouten, geen fouten in de levenscyclus van Obsidian.
+2. Na elke nieuwe versie: het bord openen in de echte Obsidian op de Mac, via computer use, en kijken of het bord tekent. Pas daarna is een versie klaar.
