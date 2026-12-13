@@ -15,7 +15,7 @@ button.mod-cta{background:#8b6cef;color:#fff;border-color:#8b6cef}
 #root{height:100vh}
 ${css}</style></head><body class="theme-dark"><div id="root"></div><script>${stub}
 const module={exports:{}};(function(module,exports,require){${main}})(module,module.exports,window.require);
-const {BordView}=module.exports.__test; window.view=new BordView({}, {}); window.view.onOpen().then(()=>window.klaar=true).catch(e=>{window.fout=String(e.stack||e)});
+const {BordView}=module.exports.__test; window.view=new BordView({}, {}); window.view.open().then(()=>window.klaar=true).catch(e=>{window.fout=String(e.stack||e)});
 </script></body></html>`;
 fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
 fs.writeFileSync(path.join(__dirname, 'out/harness.html'), html);

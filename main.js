@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.2.
+/* Koos projectbord, versie 0.2.2.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
@@ -221,7 +221,7 @@ class BordView extends ItemView {
     const o = el("div", "kpb-meta", null, c);
     el("span", null, p.open + (p.open === 1 ? " open taak" : " open taken"), o);
     if (p.volgende) el("div", "kpb-volgende", "Volgende: " + p.volgende, c);
-    c.ondblclick = () => this.open(p);
+    c.ondblclick = () => this.openNote(p);
     c.onkeydown = e => { if (e.key === "Enter") this.kies(p); };
     if (Platform && Platform.isMobile) { c.onclick = () => this.kies(p); return; }
     /* Slepen met de muis: loslaten op een andere kolom stelt een nieuwe status voor */
@@ -366,7 +366,7 @@ class BordView extends ItemView {
     if (!p) { if (this.melding) el("div", "kpb-melding", this.melding, ouder); el("p", "kpb-leeg", "Kies een kaart om de eigenschappen en taken van de note te zien.", ouder); return; }
     el("div", "kpb-paneelnaam", p.naam, ouder);
     el("div", "kpb-pad", p.file.path, ouder);
-    el("button", "kpb-knop", "Open note", ouder).onclick = () => this.open(p);
+    el("button", "kpb-knop", "Open note", ouder).onclick = () => this.openNote(p);
     this.tekenWijziging(ouder);
     el("h4", null, "Eigenschappen", ouder);
     const dl = el("dl", "kpb-props", null, ouder);
@@ -412,7 +412,8 @@ class BordView extends ItemView {
     const paneel = this.contentEl.querySelector(".kpb-paneel");
     if (paneel && this.contentEl.clientWidth < 760) paneel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  open(p) { this.app.workspace.getLeaf("tab").openFile(p.file); }
+  /* Niet "open" noemen: dat is de levenscyclus van View in Obsidian en dan draait onOpen nooit */
+  openNote(p) { this.app.workspace.getLeaf("tab").openFile(p.file); }
 }
 
 module.exports = class KoosProjectbord extends Plugin {

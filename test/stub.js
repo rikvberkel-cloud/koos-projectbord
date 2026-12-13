@@ -62,7 +62,7 @@ const app = {
   },
   workspace: { getLeaf: () => ({ openFile: f => log.push('open ' + f.path) }) },
 };
-class ItemView { constructor(leaf) { this.leaf = leaf; this.app = app; this.contentEl = document.getElementById('root'); } registerEvent() {} }
+class ItemView { constructor(leaf) { this.leaf = leaf; this.app = app; this.contentEl = document.getElementById('root'); } registerEvent() {} async open() { return this.onOpen(); } }
 class Plugin {}
 class Notice { constructor(t) { log.push('notice ' + t); } }
 const Platform = { isMobile: false };
