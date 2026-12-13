@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.4.
+/* Koos projectbord, versie 0.5.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline pas na een klik op Wegschrijven, met de diff vooraf.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
@@ -246,8 +246,10 @@ class BordView extends ItemView {
 
   zichtbaar(p) {
     if (p.status !== "Afgerond") return true;
-    if (!p.bijgewerkt) return true;
-    return dagenTot(p.bijgewerkt) >= -AFGEROND_DAGEN;
+    /* De datum van afronden telt. Zonder afgerond, bij oudere projecten, telt updated. */
+    const d = leesDatum(p.fm.afgerond) || p.bijgewerkt;
+    if (!d) return true;
+    return dagenTot(d) >= -AFGEROND_DAGEN;
   }
 
   tekenBord(ouder) {
@@ -335,6 +337,11 @@ class BordView extends ItemView {
 
   /* Wijziging klaarzetten: nog niets geschreven */
   async stel(p, zet) {
+    /* Naar Afgerond: de datum van vandaag in afgerond. Terug uit Afgerond: afgerond leeg. */
+    if (zet.status && !("afgerond" in zet)) {
+      if (zet.status === "Afgerond" && p.status !== "Afgerond") { const d = vandaag(); zet = Object.assign({}, zet, { afgerond: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") }); }
+      else if (zet.status !== "Afgerond" && p.fm.afgerond) zet = Object.assign({}, zet, { afgerond: "" });
+    }
     const tekst = await this.app.vault.read(p.file);
     const rijen = frontmatterDiff(tekst, zet);
     let plan = null;
@@ -366,10 +373,10 @@ class BordView extends ItemView {
     }
     try {
       await app.fileManager.processFrontMatter(f, fm => {
-        for (const [k, v] of Object.entries(w.zet)) fm[k] = v === "" ? null : v;
+        for (const [k, v] of Object.entries(w.zet)) { if (v === "" && k === "afgerond") delete fm[k]; else fm[k] = v === "" ? null : v; }
       });
       /* Een datum blijft een datum: geen aanhalingstekens om YYYY-MM-DD */
-      if (w.zet.deadline) await app.vault.process(f, t => t.replace(/^deadline: ['"](\d{4}-\d{2}-\d{2})['"]\s*$/m, "deadline: $1"));
+      if (w.zet.deadline || w.zet.afgerond) await app.vault.process(f, t => t.replace(/^(deadline|afgerond): ['"](\d{4}-\d{2}-\d{2})['"]\s*$/gm, "$1: $2"));
       let nieuwPad = w.pad;
       if (w.plan) {
         await app.fileManager.renameFile(app.vault.getAbstractFileByPath(w.plan.van), w.plan.naar);

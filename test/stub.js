@@ -48,6 +48,7 @@ const app = {
     // Zoals Obsidian: herschrijft de frontmatter. Een datumstring krijgt hier bewust aanhalingstekens, om de reparatie te testen.
     processFrontMatter: async (f, fn) => {
       const x = vind(f), L = x.lines, e = L.indexOf('---', 1), fm = fmVan(x); fn(fm);
+      for (const k of Object.keys(fmVan(x))) if (!(k in fm)) { const i = L.slice(1, L.indexOf('---', 1)).findIndex(l => l.startsWith(k + ':')); if (i >= 0) L.splice(i + 1, 1); }
       for (const [k, v] of Object.entries(fm)) {
         const r = k + ':' + (v == null ? '' : ' ' + (Array.isArray(v) ? '[' + v.join(', ') + ']' : /^\d{4}-\d{2}-\d{2}$/.test(v) ? "'" + v + "'" : v));
         const i = L.slice(1, e).findIndex(l => l.startsWith(k + ':'));

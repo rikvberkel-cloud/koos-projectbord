@@ -58,12 +58,12 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
   await p.click('button:text-is("Wegschrijven")'); await p.waitForTimeout(150);
   await p.screenshot({ path: shot('2-klaar') });
   console.log('1 na wegschrijven:', JSON.stringify(await log()));
-  console.log('1 status:', JSON.stringify(await regel('Thuiskantoor', 'status')));
+  console.log('1 status:', JSON.stringify(await regel('Thuiskantoor', 'status')), JSON.stringify(await regel('Thuiskantoor', 'afgerond')));
 
   // 2. Terugzetten, ook weer met bevestigen
   await p.click('button:text-is("Terugzetten")'); await p.waitForTimeout(150);
   await p.click('button:text-is("Wegschrijven")'); await p.waitForTimeout(150);
-  console.log('2 terug:', JSON.stringify(await regel('Thuiskantoor', 'status')));
+  console.log('2 terug:', JSON.stringify(await regel('Thuiskantoor', 'status')), JSON.stringify(await regel('Thuiskantoor', 'afgerond')));
 
   // 3. Deadline via het paneel
   await p.fill('input[aria-label=deadline]', '2027-04-15'); await p.waitForTimeout(150);
