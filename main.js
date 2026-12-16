@@ -1,4 +1,4 @@
-/* Koos projectbord, versie 0.8.
+/* Koos projectbord, versie 1.0.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
    Wijzigt status en deadline, en vinkt taken af of bewerkt ze, pas na een klik op Wegschrijven, met de wijziging vooraf.
    Taken: de status komt uit de regel zelf, niet uit de metadata-cache, die na het wegschrijven kan achterlopen.
@@ -9,6 +9,12 @@ const { Plugin, ItemView, TFile, TFolder, Notice, Platform } = require("obsidian
 
 const VIEW = "koos-projectbord";
 const KOLOMMEN = ["Backlog", "Actief", "Afgerond"];
+/* Fasen van een lead, in de volgorde van de funnel. Geen vervolg staat in de submap Afgerond van Salesfunnel. */
+const FASES = ["Leadlist", "Leadlist prio", "Benaderd", "In gesprek", "Voorstel en onderhandeling", "Offerte gestuurd", "Gewonnen", "Geen vervolg"];
+const GEEN_VERVOLG = "Geen vervolg";
+const isLeadPad = pad => /Sales\/Salesfunnel\//.test(pad) && !/ARCHIVE\//i.test(pad);
+/* Voorstellen in deze mappen zijn voorbeelden of regels, geen echte vragen */
+const GEEN_VOORSTEL = /ARCHIVE\/|10\.4 - Agents\/(Instructies|Hulpnotes)\/|10\.1 - System rules\//i;
 const AFGEROND_DAGEN = 30;
 const SOORTEN = [["Alle", "Alle"], ["Eigen", "Eigen"], ["Klant", "Klant"], ["Business development", "Business dev."]];
 const isOpen = t => t.status === " " || t.status === "/";
@@ -161,6 +167,24 @@ function frontmatterDiff(tekst, zet) {
   return rijen;
 }
 
+/* Een open voorstel: "- [?] ... Antwoord:" met niets erachter */
+const isOpenVoorstel = ruw => /^\s*[-*]\s+\[\?\]/.test(ruw) && /Antwoord:\s*$/.test(ruw);
+/* Tekst van een voorstel om te tonen: zonder vakje en zonder "Antwoord:" */
+function voorstelTekst(ruw) {
+  return linkTekst(mdLinkTekst(ruw.replace(/^\s*[-*]\s+\[.\]\s*/, "").replace(/\s*Antwoord:\s*$/, ""))).trim();
+}
+/* Antwoord in de regel: status y, n of ? en tekst achter "Antwoord:" */
+function beantwoord(ruw, status, tekst) {
+  return ruw.replace(/^(\s*[-*]\s+)\[\?\]/, "$1[" + status + "]").replace(/Antwoord:\s*$/, tekst ? "Antwoord: " + tekst : "Antwoord:");
+}
+/* Lead naar of uit Geen vervolg: de note gaat naar de submap Afgerond van Salesfunnel en terug */
+function leadPlan(pad, nieuw) {
+  const d = pad.split("/"), naam = d.pop(), inAfgerond = d[d.length - 1] === "Afgerond";
+  if (nieuw === GEEN_VERVOLG && !inAfgerond) { const naar = d.concat("Afgerond", naam).join("/"); return { van: pad, naar, nieuwPad: naar, vanMap: d[d.length - 1], naarMap: "Afgerond" }; }
+  if (nieuw !== GEEN_VERVOLG && inAfgerond) { const naar = d.slice(0, -1).concat(naam).join("/"); return { van: pad, naar, nieuwPad: naar, vanMap: "Afgerond", naarMap: d[d.length - 2] }; }
+  return null;
+}
+
 function el(tag, cls, tekst, ouder) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -196,7 +220,7 @@ class BordView extends ItemView {
     const later = () => {
       clearTimeout(this.bezig);
       this.bezig = setTimeout(() => {
-        if (this.bewerk) { this.uitgesteld = true; return; }
+        if (this.bewerk || this.antwoordVeld) { this.uitgesteld = true; return; }
         this.ververs().catch(e => this.toonFout(e));
       }, 300);
     };
@@ -263,15 +287,24 @@ class BordView extends ItemView {
       const fm = cache && cache.frontmatter;
       if (fm && fm.type === "project") projecten.push({ f, soort, fm });
     }
-    /* Taken met een teken, zoals 🧳, uit de hele kluis behalve Archive. Alleen als een project een teken heeft. */
+    /* Taken met een teken, zoals 🧳, en open voorstellen "- [?] ... Antwoord:", uit de hele kluis behalve Archive */
     const tekens = [...new Set(projecten.map(p => p.fm.teken).filter(Boolean).map(String))];
-    const metTeken = {};
-    if (tekens.length) {
-      for (const f of alle) {
-        if (/ARCHIVE\//i.test(f.path)) continue;
-        for (const t of await this.takenVan(f)) for (const k of tekens) if (t.ruw.includes(k)) (metTeken[k] = metTeken[k] || []).push(t);
+    const metTeken = {}, voorstellen = [];
+    for (const f of alle) {
+      if (/ARCHIVE\//i.test(f.path)) continue;
+      for (const t of await this.takenVan(f)) {
+        for (const k of tekens) if (t.ruw.includes(k)) (metTeken[k] = metTeken[k] || []).push(t);
+        if (t.status === "?" && isOpenVoorstel(t.ruw) && !GEEN_VOORSTEL.test(f.path)) voorstellen.push(t);
       }
     }
+    /* Een voorstel hoort bij elke note waar het naar linkt, en bij de note waar het in staat */
+    const perNote = new Map();
+    for (const v of voorstellen) {
+      const doelen = new Set([v.file.path]);
+      for (const m of v.ruw.matchAll(/\[\[([^\]|#]+)/g)) { const d = app.metadataCache.getFirstLinkpathDest(m[1].trim(), v.file.path); if (d) doelen.add(d.path); }
+      for (const d of doelen) (perNote.get(d) || perNote.set(d, []).get(d)).push(v);
+    }
+    const voorstellenVan = bestanden => { const s = new Set(); for (const b of bestanden) for (const v of perNote.get(b.path) || []) s.add(v); return [...s]; };
     for (const { f, soort, fm } of projecten) {
       /* Eerst de note zelf, dan de rest van een projectmap, dan lead en bron, dan de taken met het teken. Lead telt niet bij Afgerond. */
       const bestanden = [f, ...this.mapOfNote(f)];
@@ -283,7 +316,7 @@ class BordView extends ItemView {
       if (fm.teken) for (const t of metTeken[String(fm.teken)] || []) voeg(t);
       const open = lijst.filter(t => t.status === " " || t.status === "/");
       uit.push({
-        file: f, naam: f.basename, soort, fm,
+        file: f, naam: f.basename, soort, fm, voorstellen: voorstellenVan([f, ...this.mapOfNote(f)]),
         status: KOLOMMEN.includes(fm.status) ? fm.status : (fm.status || "Zonder status"),
         deadline: leesDatum(fm.deadline),
         organisatie: linkTekst(fm.organisatie),
@@ -291,12 +324,30 @@ class BordView extends ItemView {
         bijgewerkt: leesDatum(fm.updated),
       });
     }
+    /* Leads: notes met type lead in Salesfunnel, ook in de submap Afgerond */
+    this.leads = [];
+    for (const f of alle) {
+      if (!isLeadPad(f.path)) continue;
+      const cache = app.metadataCache.getFileCache(f), fm = cache && cache.frontmatter;
+      if (!fm || fm.type !== "lead") continue;
+      const taken = await this.takenVan(f), open = taken.filter(isOpen);
+      const kans = fm.slagingskans === "" || fm.slagingskans == null ? null : Number(fm.slagingskans);
+      this.leads.push({
+        file: f, naam: f.basename.replace(/^Lead - /, ""), soort: "Lead", fm, lead: true,
+        status: fm.fase || "Zonder fase", kans: isNaN(kans) ? null : kans,
+        organisatie: linkTekst(fm.organisatie), volgendeActie: linkTekst(fm.volgende_actie || ""),
+        taken, open: open.length, volgende: open.length ? open[0].tekst : "",
+        bijgewerkt: leesDatum(fm.updated), voorstellen: voorstellenVan([f]),
+      });
+    }
     return uit;
   }
+  /* Project of lead op pad */
+  vind(pad) { return this.projecten.find(x => x.file.path === pad) || (this.leads || []).find(x => x.file.path === pad) || null; }
 
   async ververs() {
     this.projecten = await this.verzamel();
-    if (this.gekozen && !this.projecten.some(p => p.file.path === this.gekozen)) this.gekozen = null;
+    if (this.gekozen && !this.vind(this.gekozen)) this.gekozen = null;
     this.teken();
   }
 
@@ -311,6 +362,8 @@ class BordView extends ItemView {
     [".kpb-paneel", ".kpb-links"].forEach((s, i) => { const e = root.querySelector(s); if (e) e.scrollTop = stand[i]; });
     const veld = root.querySelector(".kpb-bewerk input[type=text], .kpb-bewerk textarea");
     if (veld && this.bewerk && this.bewerk.focus) { veld.focus(); this.bewerk.focus = false; }
+    if (this.uitgesteld && !this.bewerk && !this.antwoordVeld) { this.uitgesteld = false; setTimeout(() => this.ververs().catch(e => this.toonFout(e)), 0); }
+    if (this.focusAntwoord) { const a = root.querySelector(".kpb-voorstellen .kpb-bewerk textarea"); if (a && document.activeElement !== a) a.focus(); this.focusAntwoord = false; }
   }
 
   tekenInhoud(root) {
@@ -319,7 +372,7 @@ class BordView extends ItemView {
     el("h2", "kpb-titel", "Projectbord", kop);
     const tabs = el("div", "kpb-tabs", null, kop);
     tabs.setAttribute("role", "tablist");
-    for (const [k, l] of [["bord", "Bord"], ["lijst", "Lijst"]]) {
+    for (const [k, l] of [["bord", "Bord"], ["funnel", "Funnel"], ["lijst", "Lijst"]]) {
       const b = el("button", "kpb-tab", l, tabs);
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(this.weergave === k));
@@ -327,7 +380,7 @@ class BordView extends ItemView {
     }
     /* Wisselen per soort. De keuze blijft bewaard op dit apparaat zolang Obsidian open is. */
     const soortKeus = this.plugin && this.plugin.soort || "Alle";
-    const st = el("div", "kpb-tabs kpb-soorten", null, kop);
+    const st = el("div", "kpb-tabs kpb-soorten" + (this.weergave === "funnel" ? " is-verborgen" : ""), null, kop);
     st.setAttribute("role", "tablist");
     st.setAttribute("aria-label", "Soort project");
     for (const [k, l] of SOORTEN) {
@@ -339,14 +392,16 @@ class BordView extends ItemView {
     }
     el("span", "kpb-noot", "Wijzigingen pas na Wegschrijven", kop);
     /* Paneel in- en uitklappen. Een wijziging die wacht op Wegschrijven houdt het paneel open. */
-    const dicht = this.paneelDicht && !this.wacht && !this.rij.length;
+    const dicht = this.paneelDicht && !this.wacht && !this.rij.length && !this.koppel;
     const pk = el("button", "kpb-paneelknop", dicht ? "Paneel tonen" : "Paneel verbergen", kop);
     pk.setAttribute("aria-expanded", String(!dicht));
     pk.onclick = () => { this.paneelDicht = !dicht; this.teken(); };
 
     const romp = el("div", "kpb-romp", null, root);
     const links = el("div", "kpb-links", null, romp);
-    if (this.weergave === "bord") this.tekenBord(links); else this.tekenLijst(links);
+    if (this.weergave === "bord") this.tekenBord(links);
+    else if (this.weergave === "funnel") this.tekenFunnel(links);
+    else this.tekenLijst(links);
     if (dicht) romp.classList.add("is-zonder-paneel");
     else this.tekenPaneel(el("div", "kpb-paneel", null, romp));
   }
@@ -385,18 +440,47 @@ class BordView extends ItemView {
     }
   }
 
+  /* Funnelbord: leads met fase als kolommen, binnen een kolom op slagingskans, leeg onderaan */
+  tekenFunnel(ouder) {
+    const bord = el("div", "kpb-bord kpb-funnel", null, ouder);
+    const leads = this.leads || [];
+    const extra = [...new Set(leads.map(p => p.status).filter(s => !FASES.includes(s)))];
+    for (const kol of [...FASES, ...extra]) {
+      const items = leads.filter(p => p.status === kol)
+        .sort((a, b) => (b.kans == null ? -1 : b.kans) - (a.kans == null ? -1 : a.kans) || a.naam.localeCompare(b.naam));
+      const k = el("div", "kpb-kolom", null, bord);
+      k.dataset.status = kol; k.dataset.sleutel = "fase";
+      const h = el("div", "kpb-kolomkop", null, k);
+      el("span", null, kol, h);
+      el("span", "kpb-aantal", String(items.length), h);
+      /* Geen vervolg is lang: ingeklapt, tenzij je hem opent of er een gekozen lead in staat */
+      if (kol === GEEN_VERVOLG && items.length && !this.toonGeenVervolg && !items.some(p => p.file.path === this.gekozen)) {
+        el("button", "kpb-linkknop", "Toon " + items.length + " leads", k).onclick = () => { this.toonGeenVervolg = true; this.teken(); };
+        continue;
+      }
+      for (const p of items) this.tekenKaart(k, p);
+    }
+  }
+
   tekenKaart(ouder, p) {
     const c = el("div", "kpb-kaart" + (p.file.path === this.gekozen ? " is-gekozen" : ""), null, ouder);
     c.tabIndex = 0;
     el("div", "kpb-kaartnaam", p.naam, c);
     const r = el("div", "kpb-meta", null, c);
-    el("span", "kpb-pil", p.soort, r);
-    const [cls, t] = this.deadlineLabel(p);
-    el("span", cls, t, r);
-    if (p.organisatie) el("div", "kpb-org", p.organisatie, c);
+    if (p.lead) {
+      el("span", "kpb-pil", p.kans == null ? "kans ?" : p.kans + "%", r);
+      if (p.organisatie) el("span", null, p.organisatie, r);
+    } else {
+      el("span", "kpb-pil", p.soort, r);
+      const [cls, t] = this.deadlineLabel(p);
+      el("span", cls, t, r);
+      if (p.organisatie) el("div", "kpb-org", p.organisatie, c);
+    }
     const o = el("div", "kpb-meta", null, c);
     el("span", null, p.open + (p.open === 1 ? " open taak" : " open taken"), o);
-    if (p.volgende) el("div", "kpb-volgende", "Volgende: " + p.volgende, c);
+    if (p.voorstellen && p.voorstellen.length) el("span", "kpb-voorstelpil", p.voorstellen.length + (p.voorstellen.length === 1 ? " voorstel" : " voorstellen"), o);
+    if (p.lead && p.volgendeActie) el("div", "kpb-volgende", "Actie: " + p.volgendeActie, c);
+    else if (p.volgende) el("div", "kpb-volgende", "Volgende: " + p.volgende, c);
     c.ondblclick = () => this.openNote(p);
     c.onkeydown = e => { if (e.key === "Enter") this.kies(p); };
     if (Platform && Platform.isMobile) { c.onclick = () => this.kies(p); return; }
@@ -414,17 +498,20 @@ class BordView extends ItemView {
           spook.dx = start.x - r.left; spook.dy = start.y - r.top; c.classList.add("is-opgetild");
         }
         spook.style.left = ev.clientX - spook.dx + "px"; spook.style.top = ev.clientY - spook.dy + "px";
+        /* Funnel breder dan het scherm: bij de rand schuift hij mee */
+        const sc = c.closest(".kpb-funnel");
+        if (sc) { const rr = sc.getBoundingClientRect(); if (ev.clientX > rr.right - 50) sc.scrollLeft += 25; else if (ev.clientX < rr.left + 50) sc.scrollLeft -= 25; }
         this.contentEl.querySelectorAll(".kpb-kolom").forEach(k => k.classList.remove("is-doel"));
         const onder = document.elementFromPoint(ev.clientX, ev.clientY);
         doel = onder && onder.closest(".kpb-kolom");
-        if (doel && KOLOMMEN.includes(doel.dataset.status)) doel.classList.add("is-doel"); else doel = null;
+        if (doel && (p.lead ? doel.dataset.sleutel === "fase" && FASES.includes(doel.dataset.status) : !doel.dataset.sleutel && KOLOMMEN.includes(doel.dataset.status))) doel.classList.add("is-doel"); else doel = null;
       };
       const los = () => {
         document.removeEventListener("pointermove", beweeg);
         document.removeEventListener("pointerup", los);
         if (!spook) { this.kies(p); return; }
         spook.remove(); c.classList.remove("is-opgetild");
-        if (doel && doel.dataset.status !== p.status) this.stel(p, { status: doel.dataset.status });
+        if (doel && doel.dataset.status !== p.status) this.stel(p, p.lead ? { fase: doel.dataset.status } : { status: doel.dataset.status });
         else this.teken();
       };
       document.addEventListener("pointermove", beweeg);
@@ -472,6 +559,10 @@ class BordView extends ItemView {
       const buren = ouder && ouder.children ? ouder.children.filter(c => c instanceof TFolder || c.children).map(c => c.name) : [];
       plan = verhuisPlan(p.file.path, zet.status, buren);
       if (plan.fout && !plan.alleenEigenschap) { this.wacht = null; this.melding = plan.fout; this.gekozen = p.file.path; this.teken(); return; }
+    }
+    if (zet.fase && p.lead) {
+      plan = leadPlan(p.file.path, zet.fase);
+      if (plan && this.app.vault.getAbstractFileByPath(plan.naar)) { this.wacht = null; this.melding = "Op " + plan.naar + " staat al een note. Er verandert niets."; this.gekozen = p.file.path; this.teken(); return; }
     }
     if (!rijen.length && !(plan && plan.van)) { this.wacht = null; this.melding = "Er verandert niets."; this.teken(); return; }
     this.gekozen = p.file.path;
@@ -530,12 +621,12 @@ class BordView extends ItemView {
     if (this.uitgesteld) { this.uitgesteld = false; this.ververs().catch(e => this.toonFout(e)); }
   }
 
-  /* Na de klik op Wegschrijven bij taken: per note in één keer, en per regel alleen als hij nog precies zo staat.
+  /* Regels wegschrijven: per note in één keer, en per regel alleen als hij nog precies zo staat.
      Staat de regel op een andere plek, maar komt hij er precies één keer in voor, dan telt die plek. */
-  async schrijfRij() {
+  async schrijfRegels(lijst) {
     const app = this.app, gedaan = [], mislukt = [];
     const perNote = new Map();
-    for (const w of this.rij) (perNote.get(w.pad) || perNote.set(w.pad, []).get(w.pad)).push(w);
+    for (const w of lijst) (perNote.get(w.pad) || perNote.set(w.pad, []).get(w.pad)).push(w);
     for (const [pad, items] of perNote) {
       const f = app.vault.getAbstractFileByPath(pad);
       if (!(f instanceof TFile)) { mislukt.push(...items); continue; }
@@ -563,14 +654,63 @@ class BordView extends ItemView {
       }
       this.cache && this.cache.delete(pad);
     }
-    this.rij = [];
-    if (gedaan.length) {
-      this.laatsteTaken = gedaan.map(w => ({ pad: w.pad, regel: w.regel, oud: w.nieuw, nieuw: w.oud, project: w.project }));
-      new Notice("Weggeschreven: " + gedaan.length + (gedaan.length === 1 ? " taak" : " taken"));
+    return { gedaan, mislukt };
+  }
+
+  /* Na de klik op Wegschrijven in het blok: eerst een eigenschap die klaarstaat, dan alle regels.
+     Hoort het bij een voorstel, dan krijgt het voorstel daarna [y] en "Uitgevoerd ... door projectbord",
+     zodat de agent die het voorstel deed hem overslaat. Alleen als alles lukte. */
+  async schrijfAlles() {
+    const k = this.koppel;
+    const eigen = this.rij.filter(w => !w.voorstel);
+    if (k && !eigen.length && !this.wacht) { this.melding = "Zet eerst de wijziging klaar die bij dit voorstel hoort: een taak, de status, de deadline of de fase."; return this.teken(); }
+    const wat = eigen.map(w => beschrijf(w.oud, w.nieuw) + " " + taakTekst(w.nieuw));
+    let ok = true;
+    /* Er staat steeds één Weggeschreven-blok: dat van deze keer */
+    if (!this.wacht) this.laatste = null;
+    this.laatsteTaken = null;
+    if (this.wacht) {
+      const w = this.wacht;
+      wat.unshift(w.rijen.map(r => r.nieuw).join(", ") + (w.plan ? ", naar " + w.plan.naarMap : "") + " in " + w.pad.split("/").pop().replace(/\.md$/, ""));
+      ok = await this.schrijf(true);
     }
-    this.melding = mislukt.length ? (mislukt.length === 1 ? "Eén regel" : mislukt.length + " regels") +
-      " stond intussen anders in de note. Daar is niets geschreven: " + mislukt.map(w => taakTekst(w.oud)).join("; ") : null;
+    const r = await this.schrijfRegels(this.rij);
+    if (k) {
+      if (ok && !r.mislukt.length) {
+        const v = k.v, nieuw = beantwoord(v.ruw, "y", "ja, in het projectbord. Uitgevoerd " + isoDatum(vandaag()) + " door projectbord: " + wat.join("; "));
+        const r2 = await this.schrijfRegels([{ pad: v.file.path, regel: v.regel, oud: v.ruw, nieuw, voorstel: true, wat: "uitgevoerd", project: k.project }]);
+        r.gedaan.push(...r2.gedaan); r.mislukt.push(...r2.mislukt);
+      } else r.mislukt.push({ oud: k.v.ruw, voorstel: true });
+    }
+    this.rij = []; this.koppel = null;
+    if (r.gedaan.length) {
+      this.laatsteTaken = r.gedaan.map(w => ({ pad: w.pad, regel: w.regel, oud: w.nieuw, nieuw: w.oud, project: w.project, voorstel: w.voorstel, wat: w.voorstel ? "terug naar open" : undefined }));
+      new Notice("Weggeschreven: " + r.gedaan.length + (r.gedaan.length === 1 ? " regel" : " regels"));
+    }
+    const fout = r.mislukt.filter(w => !w.voorstel), vFout = r.mislukt.some(w => w.voorstel);
+    this.melding = [fout.length ? (fout.length === 1 ? "Eén regel" : fout.length + " regels") +
+      " stond intussen anders in de note. Daar is niets geschreven: " + fout.map(w => taakTekst(w.oud)).join("; ") : "",
+      vFout ? "Het voorstel staat nog open, omdat niet alles lukte." : "", ok ? "" : (this.melding || "")].filter(Boolean).join(" ") || null;
     await this.ververs();
+  }
+  /* Oude naam, voor de knop en de tests */
+  schrijfRij() { return this.schrijfAlles(); }
+
+  /* Voorstel beantwoorden: komt als regel in de rij, nog niets geschreven */
+  zetAntwoord(p, v, status, tekst, wat) {
+    const nieuw = beantwoord(v.ruw, status, tekst);
+    this.rij = this.rij.filter(w => !(w.pad === v.file.path && w.regel === v.regel));
+    this.rij.push({ pad: v.file.path, regel: v.regel, oud: v.ruw, nieuw, project: p.naam, voorstel: true, wat });
+    if (this.koppel && this.koppel.v === v) this.koppel = null;
+    this.antwoordVeld = null; this.melding = null;
+    this.teken();
+  }
+  /* Ja, hier uitvoeren: de wijzigingen die je nu klaarzet horen bij dit voorstel */
+  koppelVoorstel(p, v) {
+    this.rij = this.rij.filter(w => !(w.pad === v.file.path && w.regel === v.regel));
+    this.koppel = { v, project: p.naam };
+    this.antwoordVeld = null; this.melding = null;
+    this.teken();
   }
 
   /* Terugzetten na wegschrijven: de omgekeerde wijzigingen komen weer in de rij, ook weer met Wegschrijven */
@@ -587,16 +727,18 @@ class BordView extends ItemView {
   }
 
   /* Na de klik op Wegschrijven bij een eigenschap */
-  async schrijf() {
-    const w = this.wacht; if (!w) return;
+  async schrijf(stil) {
+    const w = this.wacht; if (!w) return true;
+    if (this.koppel && !stil) return this.schrijfAlles();
     const app = this.app, f = app.vault.getAbstractFileByPath(w.pad);
-    if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; return this.ververs(); }
+    let ok = false;
+    if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; if (!stil) await this.ververs(); return false; }
     if (w.plan && app.vault.getAbstractFileByPath(w.plan.naar)) {
-      this.melding = "Op " + w.plan.naar + " staat al iets. Er is niets geschreven."; this.wacht = null; return this.teken();
+      this.melding = "Op " + w.plan.naar + " staat al iets. Er is niets geschreven."; this.wacht = null; if (!stil) this.teken(); return false;
     }
     try {
       await app.fileManager.processFrontMatter(f, fm => {
-        for (const [k, v] of Object.entries(w.zet)) { if (v === "" && k === "afgerond") delete fm[k]; else fm[k] = v === "" ? null : v; }
+        for (const [k, v] of Object.entries(w.zet)) { if (v === "" && k === "afgerond") delete fm[k]; else fm[k] = v === "" ? null : k === "slagingskans" && /^\d+$/.test(v) ? Number(v) : v; }
       });
       /* Een datum blijft een datum: geen aanhalingstekens om YYYY-MM-DD */
       if (w.zet.deadline || w.zet.afgerond) await app.vault.process(f, t => t.replace(/^(deadline|afgerond): ['"](\d{4}-\d{2}-\d{2})['"]\s*$/gm, "$1: $2"));
@@ -608,27 +750,39 @@ class BordView extends ItemView {
       this.laatste = { pad: nieuwPad, terug: w.terug, wat: w.rijen.map(r => r.nieuw).join(", ") + (w.plan ? ", naar " + w.plan.naarMap : "") };
       this.gekozen = nieuwPad;
       this.melding = null;
+      if (!stil) this.laatsteTaken = null;
+      ok = true;
       new Notice("Weggeschreven: " + f.basename);
     } catch (e) {
       this.melding = "Wegschrijven mislukte: " + (e && e.message ? e.message : e) + ". Kijk de note na.";
     }
     this.wacht = null;
-    await this.ververs();
+    if (!stil) await this.ververs();
+    return ok;
   }
 
   /* Blok met de taakwijzigingen die klaarstaan. Blijft bovenaan het paneel staan bij scrollen. */
   tekenRij(ouder) {
-    if (!this.rij.length) return;
+    const k = this.koppel;
+    if (!this.rij.length && !k) return;
     const blok = el("div", "kpb-wacht kpb-rijblok", null, ouder);
     const n = this.rij.length;
-    el("div", "kpb-wachtkop", "Nog niet weggeschreven, " + n + (n === 1 ? " taak" : " taken"), blok);
+    if (k) {
+      const kb = el("div", "kpb-koppel", null, blok);
+      el("b", null, "Voorstel uitvoeren: ", kb);
+      kb.appendChild(document.createTextNode(voorstelTekst(k.v.ruw).slice(0, 160) + (voorstelTekst(k.v.ruw).length > 160 ? "…" : "")));
+      el("div", "kpb-noot", "Zet hieronder de wijziging klaar: vink een taak, bewerk hem, of kies status, deadline of fase. Bij Wegschrijven krijgt het voorstel ja en Uitgevoerd.", kb);
+      el("button", "kpb-linkknop", "Niet meer koppelen", kb).onclick = () => { this.koppel = null; this.teken(); };
+    }
+    el("div", "kpb-wachtkop", n ? "Nog niet weggeschreven, " + n + (n === 1 ? " regel" : " regels") : "Nog niets klaargezet", blok);
     const ul = el("ul", "kpb-rijlijst", null, blok);
     for (const w of this.rij) {
       const li = el("li", null, null, ul);
       const t = el("div", "kpb-rijtekst", null, li);
-      el("b", null, beschrijf(w.oud, w.nieuw) + ": ", t);
-      t.appendChild(document.createTextNode(taakTekst(w.nieuw)));
-      if (w.project && w.project !== (this.projecten.find(x => x.file.path === this.gekozen) || {}).naam) el("span", "kpb-bron", w.project, t);
+      el("b", null, (w.voorstel ? "voorstel " + w.wat : beschrijf(w.oud, w.nieuw)) + ": ", t);
+      const tx = w.voorstel ? voorstelTekst(w.oud) : taakTekst(w.nieuw);
+      t.appendChild(document.createTextNode(tx.length > 140 ? tx.slice(0, 140) + "…" : tx));
+      if (w.project && w.project !== (this.vind(this.gekozen) || {}).naam) el("span", "kpb-bron", w.project, t);
       const x = el("button", "kpb-weg", "×", li);
       x.title = "Deze wijziging weghalen";
       x.setAttribute("aria-label", "Weghalen: " + taakTekst(w.nieuw));
@@ -639,11 +793,61 @@ class BordView extends ItemView {
         el("div", "kpb-plus", "+ " + w.nieuw.trim(), pre);
       }
     }
-    const k = el("div", "kpb-knoppen", null, blok);
-    el("button", "mod-cta", n === 1 ? "Wegschrijven" : "Wegschrijven (" + n + ")", k).onclick = () => this.schrijfRij();
-    el("button", null, "Alles annuleren", k).onclick = () => { this.rij = []; this.melding = null; this.teken(); };
-    const r = el("button", "kpb-linkknop", this.toonRegels ? "Verberg regels" : "Toon regels", k);
+    const kn = el("div", "kpb-knoppen", null, blok);
+    el("button", "mod-cta", n > 1 ? "Wegschrijven (" + n + ")" : "Wegschrijven", kn).onclick = () => this.schrijfAlles();
+    el("button", null, "Alles annuleren", kn).onclick = () => { this.rij = []; this.koppel = null; this.melding = null; this.teken(); };
+    const r = el("button", "kpb-linkknop", this.toonRegels ? "Verberg regels" : "Toon regels", kn);
     r.onclick = () => { this.toonRegels = !this.toonRegels; this.teken(); };
+  }
+
+  /* Open voorstellen bij dit project of deze lead, met ja, nee of een eigen antwoord */
+  tekenVoorstellen(ouder, p) {
+    const lijst = p.voorstellen || [];
+    if (!lijst.length) return;
+    const blok = el("div", "kpb-voorstellen", null, ouder);
+    el("h4", null, "Voorstellen, " + lijst.length, blok);
+    const ul = el("ul", "kpb-vlijst", null, blok);
+    for (const v of lijst) {
+      const sleutel = v.file.path + ":" + v.regel;
+      const inRij = this.rij.find(w => w.pad === v.file.path && w.regel === v.regel);
+      const gekoppeld = this.koppel && this.koppel.v === v;
+      const li = el("li", (inRij ? "is-gewijzigd" : "") + (gekoppeld ? " is-gekoppeld" : ""), null, ul);
+      const open = this.openVoorstel === sleutel;
+      const t = el("div", "kpb-vtekst" + (open ? " is-open" : ""), voorstelTekst(v.ruw), li);
+      t.title = open ? "Klik om in te klappen" : "Klik om alles te lezen";
+      t.onclick = () => { this.openVoorstel = open ? null : sleutel; this.teken(); };
+      const m = el("div", "kpb-taakmeta", null, li);
+      el("span", "kpb-bron", v.file.basename, m);
+      if (inRij) el("span", "kpb-vstaat", "klaargezet: " + inRij.wat, m);
+      if (gekoppeld) el("span", "kpb-vstaat", "wordt uitgevoerd", m);
+      const av = this.antwoordVeld;
+      if (av && av.sleutel === sleutel) {
+        const f = el("div", "kpb-bewerk", null, li);
+        const tx = el("textarea", null, null, f);
+        tx.rows = 2; tx.value = av.tekst || ""; tx.setAttribute("aria-label", av.soort === "nee" ? "Reden van nee" : "Antwoord");
+        tx.placeholder = av.soort === "nee" ? "Reden, mag leeg: te groot, locatie, past niet, timing of al bekend" : "Je antwoord";
+        tx.oninput = () => { av.tekst = tx.value; };
+        const zet = () => av.soort === "nee" ? this.zetAntwoord(p, v, "n", (av.tekst || "").trim(), "nee") :
+          (av.tekst || "").trim() ? this.zetAntwoord(p, v, "?", av.tekst.trim().replace(/\s*\n\s*/g, " "), "antwoord") : null;
+        const kk = el("div", "kpb-knoppen", null, f);
+        el("button", "mod-cta", "Klaarzetten", kk).onclick = zet;
+        el("button", null, "Annuleren", kk).onclick = () => { this.antwoordVeld = null; this.teken(); };
+        f.onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); this.antwoordVeld = null; this.teken(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); av.tekst = tx.value; zet(); } };
+        this.focusAntwoord = true;
+        continue;
+      }
+      const kk = el("div", "kpb-knoppen kpb-vknoppen", null, li);
+      const hier = el("button", gekoppeld ? null : "mod-cta", gekoppeld ? "Gekoppeld" : "Ja, hier uitvoeren", kk);
+      hier.title = "Je zet de wijziging zelf klaar in dit paneel. Bij Wegschrijven krijgt het voorstel ja en Uitgevoerd, zodat de agent hem overslaat.";
+      hier.disabled = !!gekoppeld;
+      hier.onclick = () => this.koppelVoorstel(p, v);
+      const ja = el("button", null, "Ja", kk);
+      ja.title = "Akkoord. De agent die het voorstelde voert het uit, zoals nu.";
+      ja.onclick = () => this.zetAntwoord(p, v, "y", "", "ja");
+      el("button", null, "Nee", kk).onclick = () => { this.antwoordVeld = { sleutel, soort: "nee", tekst: "" }; this.teken(); };
+      el("button", null, "Antwoord", kk).onclick = () => { this.antwoordVeld = { sleutel, soort: "tekst", tekst: "" }; this.teken(); };
+      if (inRij) el("button", "kpb-linkknop", "Weghalen", kk).onclick = () => { this.rij = this.rij.filter(w => w !== inRij); this.teken(); };
+    }
   }
 
   tekenWijziging(ouder) {
@@ -651,7 +855,7 @@ class BordView extends ItemView {
     this.tekenRij(ouder);
     if (!this.rij.length && this.laatsteTaken) {
       const l = this.laatsteTaken, blok = el("div", "kpb-klaar", null, ouder);
-      el("div", null, "Weggeschreven: " + l.length + (l.length === 1 ? " taak" : " taken") + ", " + l.map(w => beschrijf(w.nieuw, w.oud)).join("; "), blok);
+      el("div", null, "Weggeschreven: " + l.length + (l.length === 1 ? " regel" : " regels") + ", " + l.map(w => w.voorstel ? "voorstel beantwoord" : beschrijf(w.nieuw, w.oud)).join("; "), blok);
       el("button", null, "Terugzetten", blok).onclick = () => this.terugTaken();
     }
     const w = this.wacht;
@@ -678,7 +882,7 @@ class BordView extends ItemView {
     if (l && l.pad === this.gekozen) {
       const blok = el("div", "kpb-klaar", null, ouder);
       el("div", null, "Weggeschreven: " + l.wat, blok);
-      const p = this.projecten.find(x => x.file.path === l.pad);
+      const p = this.vind(l.pad);
       if (p) el("button", null, "Terugzetten", blok).onclick = () => { this.laatste = null; this.stel(p, l.terug); };
     }
   }
@@ -738,7 +942,7 @@ class BordView extends ItemView {
   }
 
   tekenPaneel(ouder) {
-    const p = this.projecten.find(x => x.file.path === this.gekozen);
+    const p = this.vind(this.gekozen);
     if (!p) {
       this.tekenRij(ouder);
       if (this.melding) el("div", "kpb-melding", this.melding, ouder);
@@ -749,6 +953,7 @@ class BordView extends ItemView {
     el("div", "kpb-pad", p.file.path, ouder);
     el("button", "kpb-knop", "Open note", ouder).onclick = () => this.openNote(p);
     this.tekenWijziging(ouder);
+    this.tekenVoorstellen(ouder, p);
     /* Open taken eerst, boven de eigenschappen */
     const takenBlok = el("div", "kpb-takenblok", null, ouder);
     el("h4", null, "Eigenschappen", ouder);
@@ -763,6 +968,18 @@ class BordView extends ItemView {
         for (const s of KOLOMMEN) { const o = el("option", null, s, sel); o.value = s; o.selected = s === p.status; }
         sel.disabled = bezet;
         sel.onchange = () => this.stel(p, { status: sel.value });
+      } else if (k === "fase" && p.lead) {
+        const sel = el("select", "dropdown", null, dd);
+        sel.setAttribute("aria-label", "fase");
+        for (const s of FASES.includes(p.status) ? FASES : [p.status, ...FASES]) { const o = el("option", null, s, sel); o.value = s; o.selected = s === p.status; }
+        sel.disabled = bezet;
+        sel.onchange = () => this.stel(p, { fase: sel.value });
+      } else if (k === "slagingskans" && p.lead) {
+        const inp = el("input", null, null, dd);
+        inp.type = "number"; inp.min = "0"; inp.max = "100"; inp.step = "5"; inp.setAttribute("aria-label", "slagingskans");
+        inp.value = p.kans == null ? "" : String(p.kans);
+        inp.disabled = bezet;
+        inp.onchange = () => this.stel(p, { slagingskans: inp.value });
       } else if (k === "deadline") {
         const inp = el("input", null, null, dd);
         inp.type = "date"; inp.setAttribute("aria-label", "deadline");
@@ -771,7 +988,7 @@ class BordView extends ItemView {
         inp.onchange = () => this.stel(p, { deadline: inp.value });
       } else dd.textContent = Array.isArray(v) ? v.map(linkTekst).join(", ") : linkTekst(v);
     }
-    if (!("deadline" in p.fm)) {
+    if (!p.lead && !("deadline" in p.fm)) {
       el("dt", null, "deadline", dl);
       const inp = el("input", null, null, el("dd", null, null, dl));
       inp.type = "date"; inp.setAttribute("aria-label", "deadline"); inp.disabled = bezet;
@@ -799,7 +1016,7 @@ class BordView extends ItemView {
 
   kies(p) {
     if (this.gekozen !== p.file.path) {
-      this.wacht = null; this.melding = null;
+      this.wacht = null; this.melding = null; this.antwoordVeld = null;
       if (this.bewerk) { this.bewerk = null; if (this.uitgesteld) { this.uitgesteld = false; this.gekozen = p.file.path; this.paneelDicht = false; return this.ververs().catch(e => this.toonFout(e)); } }
     }
     this.gekozen = p.file.path;
@@ -839,4 +1056,4 @@ module.exports = class KoosProjectbord extends Plugin {
     }
   }
 };
-module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, afvinkRegel, heropenRegel, ontleed, bouwRegel, beschrijf, takenUitTekst, BordView };
+module.exports.__test = { voorstelTekst, beantwoord, leadPlan, soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, afvinkRegel, heropenRegel, ontleed, bouwRegel, beschrijf, takenUitTekst, BordView };

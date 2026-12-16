@@ -107,3 +107,22 @@
 .kpb-klaarlijst summary { cursor: pointer; color: var(--text-muted); padding: 2px 0; }
 .kpb-overig { margin-top: 8px; }
 .kpb-vinkknop { min-height: 0 !important; }
+
+/* 1.0: funnel en voorstellen */
+.kpb-soorten.is-verborgen { visibility: hidden; }
+.kpb-funnel { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(190px, 1fr); overflow-x: auto; padding-bottom: 6px; }
+.kpb-funnel .kpb-kolom { min-width: 0; }
+.kpb-voorstelpil { background: rgba(var(--interactive-accent-rgb, 139, 108, 239), .18); color: var(--text-accent); border-radius: 4px; padding: 0 6px; }
+.kpb-voorstellen { margin-top: 6px; }
+.kpb-vlijst { list-style: none; padding: 0; margin: 0; font-size: var(--font-ui-small); }
+.kpb-vlijst > li { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 7px 8px; margin-bottom: 6px; background: var(--background-primary); }
+.kpb-vlijst > li.is-gewijzigd { border-color: var(--interactive-accent); }
+.kpb-vlijst > li.is-gekoppeld { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
+.kpb-vtekst { overflow-wrap: anywhere; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.kpb-vtekst.is-open { display: block; }
+.kpb-vstaat { color: var(--text-accent); }
+.kpb-vknoppen { margin-top: 6px; }
+.kpb-vknoppen button { padding: 2px 8px; min-height: 26px; }
+.kpb-koppel { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 6px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.kpb-koppel .kpb-noot { display: block; margin-top: 4px; }
+.is-mobile .kpb-funnel { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }

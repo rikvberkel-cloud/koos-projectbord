@@ -2,7 +2,7 @@
 
 Obsidian-plugin voor de eigen kluis van Rik van Berkel: een tabblad met projecten als bord en als lijst, en een paneel met de eigenschappen en taken van de gekozen note.
 
-Versie 0.8 wijzigt status en deadline, vinkt taken af en bewerkt ze. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
+Versie 1.0 wijzigt status en deadline, vinkt taken af en bewerkt ze, beantwoordt voorstellen en toont de leads als funnel. Elke wijziging toont eerst de diff en schrijft pas na een klik op Wegschrijven. Een nieuwe status verplaatst ook de note, of bij een projectmap de hele map, naar de statusmap met die naam. Is er geen map voor die status, dan verandert er niets.
 
 ## Wat hij leest
 
@@ -21,6 +21,23 @@ Bovenaan staan de knoppen Alle, Eigen, Klant en Business dev., met het aantal pr
 ## Paneel
 
 Het paneel toont eerst de taken en daaronder de eigenschappen. Alleen echte taken staan erin: open `[ ]` en bezig `[/]`, en ingeklapt onder Klaar de afgevinkte `[x]` en vervallen `[-]`. Notities `[i]`, vragen `[?]` en antwoorden `[y]` blijven in de note; het paneel noemt alleen hoeveel het er zijn. De status van een taak komt uit de regel zelf, niet uit de metadata-cache van Obsidian, die na het wegschrijven even kan achterlopen. Een Markdown-link toont alleen zijn tekst, en lange regels breken af binnen het paneel. Het paneel en het bord houden hun scrollstand bij een klik.
+
+## Funnel
+
+De tab Funnel toont alle notes met `type: lead` in Salesfunnel, ook in de submap Afgerond, met `fase` als kolommen: Leadlist, Leadlist prio, Benaderd, In gesprek, Voorstel en onderhandeling, Offerte gestuurd, Gewonnen en Geen vervolg. Een andere fase krijgt een eigen kolom achteraan. Binnen een kolom staat de hoogste `slagingskans` bovenaan, leeg onderaan. Geen vervolg is ingeklapt. Een kaart toont de kans, de organisatie, de open taken en `volgende_actie`.
+
+Slepen naar een andere kolom zet alleen `fase`. Naar Geen vervolg gaat de note naar de submap Afgerond, terug uit Geen vervolg weer naar Salesfunnel. In het paneel kies je de fase en de slagingskans. Alles met de diff vooraf en Wegschrijven. Bij slepen naar de rand schuift de funnel mee.
+
+## Voorstellen
+
+Een open voorstel is een regel `- [?] ... Antwoord:` zonder antwoord, ergens in de kluis buiten Archive, de instructies en hulpnotes van agents en de System rules. Het hoort bij elke project- of leadnote waar het naar linkt, en bij de note waar het in staat. De kaart toont het aantal, het paneel de voorstellen zelf, met vier knoppen:
+
+- **Ja, hier uitvoeren.** Je zet in het paneel zelf de wijziging klaar: een taak afvinken of bewerken, of status, deadline of fase. Bij Wegschrijven gaat eerst de wijziging weg en daarna krijgt het voorstel `[y]` en `Antwoord: ja, in het projectbord. Uitgevoerd YYYY-MM-DD door projectbord: <wat>`. Lukt de wijziging niet helemaal, dan blijft het voorstel open. Agents slaan een regel met `Uitgevoerd` over, zoals ze al deden bij k-vragen-beantwoorden.
+- **Ja.** Het voorstel krijgt `[y]`, de agent die het voorstelde voert het uit.
+- **Nee.** `[n]`, met een reden achter `Antwoord:` als je die invult.
+- **Antwoord.** Je eigen tekst achter `Antwoord:`, het vakje blijft `?`.
+
+Ook deze antwoorden staan eerst klaar en gaan pas weg met Wegschrijven. Terugzetten zet ook het voorstel terug.
 
 ## Afgerond
 

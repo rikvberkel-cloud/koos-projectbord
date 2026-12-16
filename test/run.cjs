@@ -20,6 +20,12 @@ basis.push(
   note('05 - PERSOONLIJK/Reizen/20261218 - Reis/Reis, wensen.md', { type: 'note' }, [['i', 'Budget max 3000 voor alles samen'], ['?', 'Vraag aan Leen'], ['x', 'Vluchten geboekt ✅ 2026-12-10'], [' ', 'Airbnb bevestigen, zie [Advertentie](https://www.airbnb.nl/rooms/123456789012345678901234567890123456789?check_in=2026-12-22&check_out=2026-12-27&guests=4)']]),
   note('04 - BEDRIJF/04.5 - Cash/_Cash - MOCS.md', { type: 'moc' }, [[' ', 'Maandafsluiting november 🧳 ⏫ 📅 2026-12-14'], [' ', 'Iets zonder teken']]),
   note('99 - ARCHIVE/Oud.md', { type: 'note' }, [[' ', 'Gearchiveerd 🧳']]),
+  note('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - Voice to voice - Floris.md', { type: 'lead', fase: 'Voorstel en onderhandeling', slagingskans: '65', volgende_actie: 'Reactie op de conceptofferte afwachten' }, [[' ', 'Offerte uitsturen 📅 2026-12-22']]),
+  note('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - Common Future - Lisanne.md', { type: 'lead', fase: 'In gesprek', slagingskans: '', volgende_actie: '' }, [[' ', 'Lisanne bellen']]),
+  note('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - NEN - Remco.md', { type: 'lead', fase: 'Leadlist', slagingskans: '20' }, []),
+  note('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Afgerond/Lead - Oud - Piet.md', { type: 'lead', fase: 'Geen vervolg' }, []),
+  note('10 - CONTEXT & AI/10.6 - Logs geplande taken/20261215 - Run sales-acties.md', { type: 'log' }, [['?', 'K1, Doorduwen, [[Lead - Common Future - Lisanne]]: wacht op boeking. Voorstel: bellen. Antwoord:'], ['?', 'V3, [[2026-D - Klaar voor Marokko]]: de taak Inchecken heen staat open. Voorstel: af. Antwoord:'], ['?', 'K2, [[2026-D - Klaar voor Marokko]]: voorbeeld met al een antwoord. Antwoord: nee']]),
+  note('10 - CONTEXT & AI/10.4 - Agents/Instructies/Koos-x.md', { type: 'instructie' }, [['?', 'V1, [[2026-D - Klaar voor Marokko]], voorbeeld. Antwoord:']]),
   note('03 - PROJECTS/01. Actief/2026-D - Klaar voor Marokko.md', { type: 'project', status: 'Actief', deadline: '2026-12-18', teken: '🧳', bron: '"[[20261218 - Reis]]"' }, []),
 );
 const data = JSON.stringify(basis);
@@ -192,6 +198,68 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
     t.takenUitTekst('---\na: - [ ] nee\n---\n- [ ] ja\n```\n- [ ] code\n```\n1. [x] genummerd').map(x => x.status + x.regel).join(','),
     t.taakTekst('- [ ] Zie [Advertentie](https://x.nl/a(b)c) en [[Note|alias]] 📅 2026-01-01') ]; });
   console.log('11i regels:', JSON.stringify(T));
+
+  // 12. Versie 1.0: funnel, voorstellen en voorstel uitvoeren
+  await p.setViewportSize({ width: 1500, height: 1000 });
+  const pad = s => p.evaluate(s => { const x = VAULT.find(v => v.path.includes(s)); return x && x.path; }, s);
+  await p.locator('.kpb-tab', { hasText: 'Funnel' }).click(); await p.waitForTimeout(100);
+  console.log('12a kolommen:', JSON.stringify(await p.locator('.kpb-funnel .kpb-kolomkop').allTextContents()));
+  console.log('12a soorten verborgen:', await p.locator('.kpb-soorten.is-verborgen').count());
+  await p.screenshot({ path: shot('12-funnel') });
+  // Slepen naar Geen vervolg: fase en verhuizen naar Afgerond
+  const lk = await p.locator('.kpb-kaart', { hasText: 'NEN - Remco' }).boundingBox();
+  const fb = await p.locator('.kpb-funnel').boundingBox();
+  await p.mouse.move(lk.x + 20, lk.y + 10); await p.mouse.down();
+  await p.mouse.move(lk.x + 40, lk.y + 20);
+  for (let i = 0; i < 40; i++) await p.mouse.move(fb.x + fb.width - 20, 300 + (i % 2));
+  const gv = await p.locator('.kpb-kolom[data-status="Geen vervolg"]').boundingBox();
+  await p.mouse.move(gv.x + 40, gv.y + 30); await p.mouse.move(gv.x + 42, gv.y + 32);
+  await p.screenshot({ path: shot('12-sleep') });
+  await p.mouse.up(); await p.waitForTimeout(150);
+  console.log('12b melding', await p.locator('.kpb-melding').count());
+  console.log('12b wacht:', (await p.locator('.kpb-wacht').first().textContent()).slice(0, 220));
+  await p.click('.kpb-wacht button.mod-cta'); await p.waitForTimeout(200);
+  console.log('12b na:', await pad('NEN - Remco'), JSON.stringify(await regel('NEN - Remco', 'fase')));
+  await p.click('button:text-is("Terugzetten")'); await p.waitForTimeout(100);
+  await p.click('.kpb-wacht button.mod-cta'); await p.waitForTimeout(200);
+  console.log('12b terug:', await pad('NEN - Remco'), JSON.stringify(await regel('NEN - Remco', 'fase')));
+  // Slagingskans
+  await p.evaluate(() => { view.kies(view.leads.find(x => x.naam.includes('Lisanne'))); });
+  await p.fill('input[aria-label=slagingskans]', '40'); await p.locator('input[aria-label=slagingskans]').dispatchEvent('change'); await p.waitForTimeout(150);
+  await p.click('.kpb-wacht button.mod-cta'); await p.waitForTimeout(200);
+  console.log('12c kans:', JSON.stringify(await regel('Lisanne', 'slagingskans')));
+  // Voorstellen bij de lead: ja
+  console.log('12d voorstellen lead:', await p.locator('.kpb-vlijst > li').count());
+  await p.locator('.kpb-vknoppen button', { hasText: /^Ja$/ }).first().click(); await p.waitForTimeout(80);
+  console.log('12d rij:', (await p.locator('.kpb-rijblok').textContent()).slice(0, 140));
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(200);
+  const log12 = () => p.evaluate(() => VAULT.find(v => v.path.includes('Run sales-acties')).lines.filter(l => l.startsWith('- [')));
+  console.log('12d regels:', JSON.stringify(await log12()));
+  // 2026-D: alleen het echte open voorstel, niet het voorbeeld uit Instructies en niet het beantwoorde
+  await p.locator('.kpb-tab', { hasText: 'Bord' }).click();
+  await kies2026D(); await p.waitForTimeout(100);
+  console.log('12e voorstellen 2026-D:', await p.locator('.kpb-vlijst > li').count(), (await p.locator('.kpb-kaart.is-gekozen').textContent()).includes('1 voorstel'));
+  // Ja, hier uitvoeren: zonder wijziging eerst een melding, dan taak afvinken en samen wegschrijven
+  await p.click('button:text-is("Ja, hier uitvoeren")'); await p.waitForTimeout(80);
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(80);
+  console.log('12e zonder wijziging:', await p.locator('.kpb-melding').first().textContent());
+  await p.locator('.kpb-vinkknop[aria-label*="Inchecken heen"]').click(); await p.waitForTimeout(80);
+  await p.screenshot({ path: shot('12-koppel') });
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(250);
+  console.log('12e regels:', JSON.stringify(await log12()), '|', await regelMet('Inchecken heen'));
+  console.log('12e voorstellen na:', await p.locator('.kpb-vlijst > li').count());
+  await p.screenshot({ path: shot('12-na-koppel') });
+  // Terugzetten zet ook het voorstel terug
+  await p.click('button:text-is("Terugzetten")'); await p.waitForTimeout(80);
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(250);
+  console.log('12f terug:', JSON.stringify(await log12()), '|', await regelMet('Inchecken heen'));
+  // Nee met reden
+  await p.click('.kpb-vknoppen button:text-is("Nee")'); await p.waitForTimeout(80);
+  await p.fill('.kpb-voorstellen textarea', 'timing'); await p.keyboard.press('Enter'); await p.waitForTimeout(80);
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(200);
+  console.log('12g nee:', JSON.stringify((await log12())[1]));
+  const T2 = await p.evaluate(() => { const t = module.exports.__test; return [t.leadPlan('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - A.md', 'Geen vervolg'), t.leadPlan('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Afgerond/Lead - A.md', 'Benaderd'), t.leadPlan('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - A.md', 'Benaderd')]; });
+  console.log('12h leadPlan:', JSON.stringify(T2));
   console.log('fouten', errs);
   await b.close();
 })();
