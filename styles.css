@@ -5,7 +5,7 @@
 .kpb-tab { background: none !important; box-shadow: none !important; border: 0; color: var(--text-muted); padding: 4px 12px; min-height: 32px; }
 .kpb-tab[aria-selected="true"] { background: var(--background-primary) !important; color: var(--text-normal); }
 .kpb-noot { font-size: var(--font-ui-smaller); color: var(--text-faint); }
-.kpb-romp { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 300px; min-height: 0; }
+.kpb-romp { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 32%, 460px); min-height: 0; }
 .kpb-links { overflow: auto; padding: 14px 16px; min-width: 0; }
 .kpb-paneel { overflow: auto; padding: 12px 14px; border-left: 1px solid var(--background-modifier-border); background: var(--background-secondary); }
 .kpb-bord { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 10px; align-items: start; }
@@ -33,8 +33,8 @@
 .kpb-props dt { color: var(--text-muted); }
 .kpb-props dd { margin: 0; overflow-wrap: anywhere; }
 .kpb-taken { list-style: none; padding: 0; margin: 0; font-size: var(--font-ui-small); }
-.kpb-taken li { display: flex; gap: 8px; padding: 3px 0; }
-.kpb-taken li.is-klaar span:last-child { text-decoration: line-through; color: var(--text-faint); }
+.kpb-taken li { display: flex; gap: 8px; padding: 3px 4px; margin: 0 -4px; border-radius: var(--radius-s); align-items: flex-start; min-width: 0; }
+.kpb-taken li.is-klaar .kpb-taaknaam { text-decoration: line-through; color: var(--text-faint); }
 .kpb-vink { width: 14px; height: 14px; flex: none; border: 1px solid var(--text-faint); border-radius: 3px; font-size: 11px; line-height: 12px; text-align: center; margin-top: 3px; }
 .kpb-leeg { color: var(--text-muted); font-size: var(--font-ui-small); }
 .kpb-knop { margin-bottom: 4px; }
@@ -82,3 +82,47 @@
 .kpb-vinkknop:hover:not(:disabled) { border-color: var(--interactive-accent); }
 .kpb-vinkknop:disabled { opacity: .5; cursor: default; }
 .kpb-soorten { flex-wrap: wrap; }
+
+/* 0.8: taken lezen en bewerken in het paneel */
+.kpb-taaktekst { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: text; border-radius: var(--radius-s); }
+.kpb-taaktekst:hover, .kpb-taaktekst:focus-visible { background: var(--background-modifier-hover); outline: none; }
+.kpb-taakmeta { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.kpb-taakmeta .kpb-bron { display: inline; }
+.kpb-taken li.is-gewijzigd { background: rgba(var(--interactive-accent-rgb, 139, 108, 239), .12); }
+.kpb-vink.is-wacht { border-color: var(--interactive-accent); color: var(--interactive-accent); }
+.kpb-rijblok { position: sticky; top: -12px; z-index: 2; box-shadow: 0 6px 12px -8px rgba(0,0,0,.5); }
+.kpb-rijlijst { list-style: none; padding: 0; margin: 6px 0 0; max-height: 32vh; overflow: auto; }
+.kpb-rijlijst li { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; padding: 3px 0; border-top: 1px solid var(--background-modifier-border); }
+.kpb-rijlijst li:first-child { border-top: 0; }
+.kpb-rijtekst { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kpb-rijlijst .kpb-diff { flex-basis: 100%; margin: 2px 0 4px; }
+.kpb-weg { padding: 0 6px !important; min-height: 0; height: 20px; line-height: 18px; background: transparent !important; box-shadow: none !important; color: var(--text-muted); }
+.kpb-linkknop { background: transparent !important; box-shadow: none !important; color: var(--text-accent); padding: 4px 6px; }
+.kpb-bewerk { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.kpb-bewerk textarea { width: 100%; box-sizing: border-box; resize: vertical; font-size: var(--font-ui-small); min-height: 3.2em; }
+.kpb-bewerkrij { display: flex; gap: 6px; flex-wrap: wrap; }
+.kpb-bewerkrij input, .kpb-bewerkrij select { flex: 1 1 120px; min-width: 0; }
+.kpb-bewerk .kpb-knoppen { margin-top: 0; align-items: center; }
+.kpb-klaarlijst { margin-top: 8px; font-size: var(--font-ui-small); }
+.kpb-klaarlijst summary { cursor: pointer; color: var(--text-muted); padding: 2px 0; }
+.kpb-overig { margin-top: 8px; }
+.kpb-vinkknop { min-height: 0 !important; }
+
+/* 1.0: funnel en voorstellen */
+.kpb-soorten.is-verborgen { visibility: hidden; }
+.kpb-funnel { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(190px, 1fr); overflow-x: auto; padding-bottom: 6px; }
+.kpb-funnel .kpb-kolom { min-width: 0; }
+.kpb-voorstelpil { background: rgba(var(--interactive-accent-rgb, 139, 108, 239), .18); color: var(--text-accent); border-radius: 4px; padding: 0 6px; }
+.kpb-voorstellen { margin-top: 6px; }
+.kpb-vlijst { list-style: none; padding: 0; margin: 0; font-size: var(--font-ui-small); }
+.kpb-vlijst > li { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 7px 8px; margin-bottom: 6px; background: var(--background-primary); }
+.kpb-vlijst > li.is-gewijzigd { border-color: var(--interactive-accent); }
+.kpb-vlijst > li.is-gekoppeld { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); }
+.kpb-vtekst { overflow-wrap: anywhere; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.kpb-vtekst.is-open { display: block; }
+.kpb-vstaat { color: var(--text-accent); }
+.kpb-vknoppen { margin-top: 6px; }
+.kpb-vknoppen button { padding: 2px 8px; min-height: 26px; }
+.kpb-koppel { border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 6px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.kpb-koppel .kpb-noot { display: block; margin-top: 4px; }
+.is-mobile .kpb-funnel { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
