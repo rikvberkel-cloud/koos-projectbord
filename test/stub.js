@@ -42,7 +42,8 @@ const app = {
   }),
   metadataCache: Object.assign(new Events(), {
     getFirstLinkpathDest: lp => { const x = VAULT.find(v => v.f.basename === lp); return x ? x.f : null; },
-    getFileCache: f => { const x = vind(f); return { frontmatter: fmVan(x), listItems: x.tasks.map(t => ({ task: (((x.lines[t.line] || '').match(/^\s*[-*]\s*\[(.)\]/) || [])[1]) || t.status, position: { start: { line: t.line } } })) }; },
+    getFileCache: f => { const x = vind(f); return { frontmatter: fmVan(x), // Zoals Obsidian na het wegschrijven soms doet: de status in de cache loopt achter op de regel.
+    listItems: x.tasks.map(t => ({ task: t.status, position: { start: { line: t.line } } })) }; },
   }),
   fileManager: {
     // Zoals Obsidian: herschrijft de frontmatter. Een datumstring krijgt hier bewust aanhalingstekens, om de reparatie te testen.

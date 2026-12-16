@@ -1,6 +1,8 @@
-/* Koos projectbord, versie 0.7.
+/* Koos projectbord, versie 0.8.
    Leest projecten uit de metadata-cache en toont ze als bord, lijst en paneel.
-   Wijzigt status en deadline, en vinkt taken af, pas na een klik op Wegschrijven, met de diff vooraf.
+   Wijzigt status en deadline, en vinkt taken af of bewerkt ze, pas na een klik op Wegschrijven, met de wijziging vooraf.
+   Taken: de status komt uit de regel zelf, niet uit de metadata-cache, die na het wegschrijven kan achterlopen.
+   Meerdere taakwijzigingen staan samen klaar en gaan in één keer weg.
    Status: eigenschap via processFrontMatter en de note of projectmap naar de statusmap. */
 "use strict";
 const { Plugin, ItemView, TFile, TFolder, Notice, Platform } = require("obsidian");
@@ -38,9 +40,71 @@ function linkTekst(v) {
   if (Array.isArray(v)) return v.map(linkTekst).filter(Boolean).join(", ");
   return String(v).replace(/\[\[([^\]|]+)\|?([^\]]*)\]\]/g, (_, a, b) => b || a);
 }
+/* De iconen van de Tasks-plugin. Alles vanaf het eerste icoon is metadata. */
+const META = /\s[➕📅⏫🔺🔼🔽⏬🛫⏳✅❌🔁🆔⛔🏁]/u;
+const PRIO_RE = /\s*[🔺⏫🔼🔽⏬]️?/gu;
+const PRIOS = [["", "Geen prio"], ["🔺", "🔺 Hoogste"], ["⏫", "⏫ Hoog"], ["🔼", "🔼 Middel"], ["🔽", "🔽 Laag"], ["⏬", "⏬ Laagste"]];
+const TAAK_RE = /^(\s*(?:[-*+]|\d+[.)])\s+\[(.)\]\s?)(.*)$/;
+/* Markdown-link "[tekst](url)" wordt "tekst", zodat een lange URL het paneel niet oprekt */
+function mdLinkTekst(s) { return s.replace(/\[([^\[\]]+)\]\((?:[^()\s]|\([^)]*\))*\)/g, "$1"); }
 /* Taaktekst zonder Tasks-metadata, zoals de kopregel in het projectsjabloon */
 function taakTekst(regel) {
-  return linkTekst(regel.replace(/^\s*[-*]\s*\[.\]\s*/, "").replace(/\s[➕📅⏫🔺🛫✅🔽⏳❌].*$/u, "")).trim();
+  const o = ontleed(regel);
+  return linkTekst(mdLinkTekst(o ? o.tekst : regel)).trim();
+}
+/* Een taakregel in delen: kop "- [ ] ", tekst, staart met Tasks-iconen, blokverwijzing ^id */
+function ontleed(ruw) {
+  const m = String(ruw).match(TAAK_RE);
+  if (!m) return null;
+  let rest = m[3].replace(/\s+$/, ""), blok = "";
+  const b = rest.match(/\s\^[\w-]+$/);
+  if (b) { blok = b[0]; rest = rest.slice(0, b.index); }
+  const i = rest.search(META);
+  const tekst = i < 0 ? rest : rest.slice(0, i), staart = i < 0 ? "" : rest.slice(i);
+  const prio = (staart.match(/[🔺⏫🔼🔽⏬]/u) || [])[0] || "";
+  const datum = (staart.match(/📅\s*(\d{4}-\d{2}-\d{2})/u) || [])[1] || "";
+  return { kop: m[1], status: m[2], tekst, staart, blok, prio, datum };
+}
+/* Nieuwe regel met andere tekst, prio of datum. De rest van de regel blijft precies staan. */
+function bouwRegel(ruw, w) {
+  const o = ontleed(ruw);
+  if (!o) return ruw;
+  let staart = o.staart;
+  if (w.prio !== undefined && w.prio !== o.prio) {
+    staart = staart.replace(PRIO_RE, "");
+    if (w.prio) staart = " " + w.prio + staart;
+  }
+  if (w.datum !== undefined && w.datum !== o.datum) {
+    if (o.datum) staart = w.datum ? staart.replace(/📅\s*\d{4}-\d{2}-\d{2}/u, "📅 " + w.datum) : staart.replace(/\s*📅\s*\d{4}-\d{2}-\d{2}/u, "");
+    else if (w.datum) staart = staart + " 📅 " + w.datum;
+  }
+  const tekst = (w.tekst !== undefined ? String(w.tekst).replace(/\s*\n\s*/g, " ") : o.tekst).trim();
+  return o.kop + tekst + staart + o.blok;
+}
+/* Wat een wijziging doet, in gewone woorden */
+function beschrijf(oud, nieuw) {
+  const a = ontleed(oud), b = ontleed(nieuw);
+  if (!a || !b) return "regel wijzigen";
+  const uit = [];
+  if (a.status !== b.status) uit.push(b.status === "x" ? "afvinken" : b.status === " " ? "terug naar open" : "status " + b.status);
+  if (a.tekst.trim() !== b.tekst.trim()) uit.push("tekst");
+  if (a.prio !== b.prio) uit.push(b.prio ? "prio " + b.prio : "prio weg");
+  if (a.datum !== b.datum) uit.push(b.datum ? "datum " + kortDatum(leesDatum(b.datum)) : "datum weg");
+  return uit.join(", ") || "regel wijzigen";
+}
+/* Taken in een tekst, buiten frontmatter en codeblokken. Status uit de regel zelf. */
+function takenUitTekst(tekst) {
+  const regels = tekst.split("\n"), uit = [];
+  let i = 0, code = null;
+  if (regels[0] === "---") { const e = regels.indexOf("---", 1); if (e > 0) i = e + 1; }
+  for (; i < regels.length; i++) {
+    const r = regels[i], f = r.match(/^\s*(```+|~~~+)/);
+    if (f) { if (!code) code = f[1][0]; else if (f[1][0] === code) code = null; continue; }
+    if (code) continue;
+    const m = r.match(TAAK_RE);
+    if (m) uit.push({ status: m[2], ruw: r, regel: i + 1 });
+  }
+  return uit;
 }
 
 function isoDatum(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
@@ -53,6 +117,11 @@ function afvinkRegel(ruw, datum) {
   const blok = regel.match(/\s\^[\w-]+$/);
   const kern = blok ? regel.slice(0, blok.index) : regel;
   return { nieuw: kern + " ✅ " + datum + (blok ? blok[0] : "") };
+}
+/* Terug naar open: [ ] en de datum van afvinken of vervallen eruit */
+function heropenRegel(ruw) {
+  if (!/^\s*(?:[-*+]|\d+[.)])\s+\[[xX-]\]/.test(ruw)) return { fout: "Deze taak is niet afgevinkt." };
+  return { nieuw: ruw.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[xX-]\]/, "$1[ ]").replace(/\s*[✅❌]\s*\d{4}-\d{2}-\d{2}/gu, "") };
 }
 
 /* Statusmap op naam: "01. Actief" of "Actief" */
@@ -111,6 +180,10 @@ class BordView extends ItemView {
     this.wacht = null;
     this.laatste = null;
     this.melding = null;
+    this.rij = [];       /* taakwijzigingen die klaarstaan: {pad, regel, oud, nieuw, project} */
+    this.bewerk = null;  /* taak die open staat om te bewerken */
+    this.klaarOpen = false;
+    this.toonRegels = false;
   }
   getViewType() { return VIEW; }
   getDisplayText() { return "Projectbord"; }
@@ -119,7 +192,14 @@ class BordView extends ItemView {
   async onOpen() {
     this.contentEl.addClass("kpb");
     try { await this.ververs(); } catch (e) { this.toonFout(e); }
-    const later = () => { clearTimeout(this.bezig); this.bezig = setTimeout(() => this.ververs().catch(e => this.toonFout(e)), 300); };
+    /* Tijdens het bewerken van een taak niet hertekenen: dan zou het invulveld verdwijnen. Daarna alsnog. */
+    const later = () => {
+      clearTimeout(this.bezig);
+      this.bezig = setTimeout(() => {
+        if (this.bewerk) { this.uitgesteld = true; return; }
+        this.ververs().catch(e => this.toonFout(e));
+      }, 300);
+    };
     this.registerEvent(this.app.metadataCache.on("changed", later));
     this.registerEvent(this.app.vault.on("rename", later));
     this.registerEvent(this.app.vault.on("delete", later));
@@ -137,19 +217,17 @@ class BordView extends ItemView {
     if (this.plugin && this.plugin.saveData) this.plugin.saveData({ fout: tekst, tijd: new Date().toString() }).catch(() => {});
   }
 
-  /* Taken van één note, met de tekst van de regel. Gecachet op mtime, zodat verversen snel blijft. */
+  /* Taken van één note, met de tekst van de regel. De status komt uit de regel zelf: de metadata-cache
+     loopt na het wegschrijven soms even achter, en dan bleef een afgevinkte taak open staan.
+     De metadata dient alleen als snelle voorselectie. Gecachet op mtime, zodat verversen snel blijft. */
   async takenVan(f) {
     this.cache = this.cache || new Map();
     const c = this.cache.get(f.path), mtime = f.stat ? f.stat.mtime : 0;
     if (c && c.mtime === mtime && mtime) return c.taken;
     const meta = this.app.metadataCache.getFileCache(f);
-    const items = ((meta && meta.listItems) || []).filter(li => li.task !== undefined);
-    let regels = [];
-    if (items.length) regels = (await this.app.vault.cachedRead(f)).split("\n");
-    const taken = items.map(li => {
-      const ruw = regels[li.position.start.line] || "";
-      return { status: li.task, ruw, tekst: taakTekst(ruw), regel: li.position.start.line + 1, file: f };
-    });
+    if (meta && !((meta.listItems || []).some(li => li.task !== undefined))) return [];
+    const taken = takenUitTekst(await this.app.vault.cachedRead(f))
+      .map(t => Object.assign(t, { tekst: taakTekst(t.ruw), file: f }));
     this.cache.set(f.path, { mtime, taken });
     return taken;
   }
@@ -225,11 +303,14 @@ class BordView extends ItemView {
   teken() {
     const root = this.contentEl;
     /* Bewaar de scrollstand, zodat het bord niet naar boven springt bij een klik in het paneel */
+    /* Ook het paneel en het bord houden hun eigen scrollstand: een klik op een vinkje laat de lijst staan */
     const y = root.scrollTop || 0;
+    const stand = [".kpb-paneel", ".kpb-links"].map(s => { const e = root.querySelector(s); return e ? e.scrollTop : 0; });
     this.tekenInhoud(root);
     root.scrollTop = y;
-    const wacht = root.querySelector(".kpb-wacht");
-    if (wacht && wacht.scrollIntoView) wacht.scrollIntoView({ block: "nearest" });
+    [".kpb-paneel", ".kpb-links"].forEach((s, i) => { const e = root.querySelector(s); if (e) e.scrollTop = stand[i]; });
+    const veld = root.querySelector(".kpb-bewerk input[type=text], .kpb-bewerk textarea");
+    if (veld && this.bewerk && this.bewerk.focus) { veld.focus(); this.bewerk.focus = false; }
   }
 
   tekenInhoud(root) {
@@ -258,7 +339,7 @@ class BordView extends ItemView {
     }
     el("span", "kpb-noot", "Wijzigingen pas na Wegschrijven", kop);
     /* Paneel in- en uitklappen. Een wijziging die wacht op Wegschrijven houdt het paneel open. */
-    const dicht = this.paneelDicht && !this.wacht;
+    const dicht = this.paneelDicht && !this.wacht && !this.rij.length;
     const pk = el("button", "kpb-paneelknop", dicht ? "Paneel tonen" : "Paneel verbergen", kop);
     pk.setAttribute("aria-expanded", String(!dicht));
     pk.onclick = () => { this.paneelDicht = !dicht; this.teken(); };
@@ -401,50 +482,113 @@ class BordView extends ItemView {
     this.teken();
   }
 
-  /* Taak afvinken of terugzetten klaarzetten: één regel, nog niets geschreven */
-  stelTaak(p, t, oud, nieuw) {
-    this.gekozen = p.file.path;
+  /* De regel zoals hij wordt als alles wat klaarstaat is weggeschreven */
+  inRij(t) { return this.rij.find(i => i.pad === t.file.path && i.regel === t.regel) || null; }
+  huidig(t) { const i = this.inRij(t); return i ? i.nieuw : t.ruw; }
+
+  /* Taakwijziging klaarzetten, nog niets geschreven. Een tweede wijziging op dezelfde regel bouwt voort
+     op de eerste. Komt de regel weer op het origineel uit, dan valt hij uit de rij. */
+  zetInRij(p, t, nieuw) {
+    const i = this.rij.findIndex(x => x.pad === t.file.path && x.regel === t.regel);
+    if (i >= 0) {
+      if (nieuw === this.rij[i].oud) this.rij.splice(i, 1);
+      else this.rij[i].nieuw = nieuw;
+    } else if (nieuw !== t.ruw) {
+      this.rij.push({ pad: t.file.path, regel: t.regel, oud: t.ruw, nieuw, project: p.naam });
+    }
     this.melding = null;
-    this.laatste = null;
-    this.wacht = { pad: t.file.path, taak: { regel: t.regel, oud, nieuw }, rijen: [{ regel: t.regel, oud, nieuw }], plan: null };
     this.teken();
   }
+
+  /* Vinkje: open wordt afgevinkt, afgevinkt of vervallen wordt weer open. Alles via de rij. */
   vink(p, t) {
-    const r = afvinkRegel(t.ruw, isoDatum(vandaag()));
-    if (r.fout) { this.wacht = null; this.melding = r.fout; this.gekozen = p.file.path; return this.teken(); }
-    this.stelTaak(p, t, t.ruw, r.nieuw);
+    const nu = this.huidig(t), o = ontleed(nu);
+    const r = o && (o.status === " " || o.status === "/") ? afvinkRegel(nu, isoDatum(vandaag())) : heropenRegel(nu);
+    if (r.fout) { this.melding = r.fout; this.gekozen = p.file.path; return this.teken(); }
+    this.zetInRij(p, t, r.nieuw);
   }
 
-  /* Na de klik op Wegschrijven bij een taak: alleen als de regel nog precies zo staat */
-  async schrijfTaak(w) {
-    const app = this.app, f = app.vault.getAbstractFileByPath(w.pad);
-    if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; return this.ververs(); }
-    let gelukt = false;
-    try {
-      await app.vault.process(f, tekst => {
-        const regels = tekst.split("\n");
-        const i = w.taak.regel - 1;
-        if (regels[i] !== w.taak.oud) return tekst;
-        regels[i] = w.taak.nieuw; gelukt = true;
-        return regels.join("\n");
-      });
-      if (gelukt) {
-        this.laatste = { pad: this.gekozen, wat: "taak in " + f.basename, taak: { pad: w.pad, regel: w.taak.regel, oud: w.taak.nieuw, nieuw: w.taak.oud } };
-        this.melding = null;
-        new Notice("Weggeschreven: " + f.basename);
-      } else this.melding = "De regel in " + f.basename + " is intussen veranderd. Er is niets geschreven.";
-    } catch (e) {
-      this.melding = "Wegschrijven mislukte: " + (e && e.message ? e.message : e) + ". Kijk de note na.";
+  /* Bewerken: tekst, datum en prio in een klein formulier in de lijst */
+  openBewerk(p, t) {
+    const o = ontleed(this.huidig(t));
+    if (!o) return;
+    this.bewerk = { pad: t.file.path, regel: t.regel, tekst: o.tekst.trim(), datum: o.datum, prio: o.prio, focus: true };
+    this.teken();
+  }
+  sluitBewerk() {
+    this.bewerk = null;
+    if (this.uitgesteld) { this.uitgesteld = false; this.ververs().catch(e => this.toonFout(e)); }
+    else this.teken();
+  }
+  bewaarBewerk(p, t) {
+    const b = this.bewerk;
+    if (!b) return;
+    if (!b.tekst.trim()) { this.melding = "Een taak zonder tekst schrijf ik niet weg. Vink hem af of laat de tekst staan."; return this.teken(); }
+    const nieuw = bouwRegel(this.huidig(t), { tekst: b.tekst, datum: b.datum, prio: b.prio });
+    this.bewerk = null;
+    this.zetInRij(p, t, nieuw);
+    if (this.uitgesteld) { this.uitgesteld = false; this.ververs().catch(e => this.toonFout(e)); }
+  }
+
+  /* Na de klik op Wegschrijven bij taken: per note in één keer, en per regel alleen als hij nog precies zo staat.
+     Staat de regel op een andere plek, maar komt hij er precies één keer in voor, dan telt die plek. */
+  async schrijfRij() {
+    const app = this.app, gedaan = [], mislukt = [];
+    const perNote = new Map();
+    for (const w of this.rij) (perNote.get(w.pad) || perNote.set(w.pad, []).get(w.pad)).push(w);
+    for (const [pad, items] of perNote) {
+      const f = app.vault.getAbstractFileByPath(pad);
+      if (!(f instanceof TFile)) { mislukt.push(...items); continue; }
+      const hier = [], nietHier = [];
+      try {
+        await app.vault.process(f, tekst => {
+          const regels = tekst.split("\n");
+          hier.length = 0; nietHier.length = 0;
+          for (const w of items) {
+            let i = w.regel - 1;
+            if (regels[i] !== w.oud) {
+              const plekken = regels.reduce((a, r, k) => (r === w.oud ? a.concat(k) : a), []);
+              i = plekken.length === 1 ? plekken[0] : -1;
+            }
+            if (i < 0) { nietHier.push(w); continue; }
+            regels[i] = w.nieuw;
+            hier.push(Object.assign({}, w, { regel: i + 1 }));
+          }
+          return regels.join("\n");
+        });
+        gedaan.push(...hier); mislukt.push(...nietHier);
+      } catch (e) {
+        mislukt.push(...items);
+        console.error("Koos projectbord", e);
+      }
+      this.cache && this.cache.delete(pad);
     }
-    this.wacht = null;
-    this.cache && this.cache.delete(w.pad);
+    this.rij = [];
+    if (gedaan.length) {
+      this.laatsteTaken = gedaan.map(w => ({ pad: w.pad, regel: w.regel, oud: w.nieuw, nieuw: w.oud, project: w.project }));
+      new Notice("Weggeschreven: " + gedaan.length + (gedaan.length === 1 ? " taak" : " taken"));
+    }
+    this.melding = mislukt.length ? (mislukt.length === 1 ? "Eén regel" : mislukt.length + " regels") +
+      " stond intussen anders in de note. Daar is niets geschreven: " + mislukt.map(w => taakTekst(w.oud)).join("; ") : null;
     await this.ververs();
   }
 
-  /* Na de klik op Wegschrijven */
+  /* Terugzetten na wegschrijven: de omgekeerde wijzigingen komen weer in de rij, ook weer met Wegschrijven */
+  terugTaken() {
+    const l = this.laatsteTaken; if (!l) return;
+    for (const w of l) {
+      const f = this.app.vault.getAbstractFileByPath(w.pad);
+      if (!f) continue;
+      const t = { file: f, regel: w.regel, ruw: w.oud };
+      if (!this.inRij(t)) this.rij.push(Object.assign({}, w));
+    }
+    this.laatsteTaken = null;
+    this.teken();
+  }
+
+  /* Na de klik op Wegschrijven bij een eigenschap */
   async schrijf() {
     const w = this.wacht; if (!w) return;
-    if (w.taak) return this.schrijfTaak(w);
     const app = this.app, f = app.vault.getAbstractFileByPath(w.pad);
     if (!(f instanceof TFile)) { this.melding = "De note is verplaatst of weg. Er is niets geschreven."; this.wacht = null; return this.ververs(); }
     if (w.plan && app.vault.getAbstractFileByPath(w.plan.naar)) {
@@ -472,8 +616,44 @@ class BordView extends ItemView {
     await this.ververs();
   }
 
+  /* Blok met de taakwijzigingen die klaarstaan. Blijft bovenaan het paneel staan bij scrollen. */
+  tekenRij(ouder) {
+    if (!this.rij.length) return;
+    const blok = el("div", "kpb-wacht kpb-rijblok", null, ouder);
+    const n = this.rij.length;
+    el("div", "kpb-wachtkop", "Nog niet weggeschreven, " + n + (n === 1 ? " taak" : " taken"), blok);
+    const ul = el("ul", "kpb-rijlijst", null, blok);
+    for (const w of this.rij) {
+      const li = el("li", null, null, ul);
+      const t = el("div", "kpb-rijtekst", null, li);
+      el("b", null, beschrijf(w.oud, w.nieuw) + ": ", t);
+      t.appendChild(document.createTextNode(taakTekst(w.nieuw)));
+      if (w.project && w.project !== (this.projecten.find(x => x.file.path === this.gekozen) || {}).naam) el("span", "kpb-bron", w.project, t);
+      const x = el("button", "kpb-weg", "×", li);
+      x.title = "Deze wijziging weghalen";
+      x.setAttribute("aria-label", "Weghalen: " + taakTekst(w.nieuw));
+      x.onclick = () => { this.rij = this.rij.filter(y => y !== w); this.teken(); };
+      if (this.toonRegels) {
+        const pre = el("div", "kpb-diff", null, li);
+        el("div", "kpb-min", "- " + w.oud.trim(), pre);
+        el("div", "kpb-plus", "+ " + w.nieuw.trim(), pre);
+      }
+    }
+    const k = el("div", "kpb-knoppen", null, blok);
+    el("button", "mod-cta", n === 1 ? "Wegschrijven" : "Wegschrijven (" + n + ")", k).onclick = () => this.schrijfRij();
+    el("button", null, "Alles annuleren", k).onclick = () => { this.rij = []; this.melding = null; this.teken(); };
+    const r = el("button", "kpb-linkknop", this.toonRegels ? "Verberg regels" : "Toon regels", k);
+    r.onclick = () => { this.toonRegels = !this.toonRegels; this.teken(); };
+  }
+
   tekenWijziging(ouder) {
     if (this.melding) el("div", "kpb-melding", this.melding, ouder);
+    this.tekenRij(ouder);
+    if (!this.rij.length && this.laatsteTaken) {
+      const l = this.laatsteTaken, blok = el("div", "kpb-klaar", null, ouder);
+      el("div", null, "Weggeschreven: " + l.length + (l.length === 1 ? " taak" : " taken") + ", " + l.map(w => beschrijf(w.nieuw, w.oud)).join("; "), blok);
+      el("button", null, "Terugzetten", blok).onclick = () => this.terugTaken();
+    }
     const w = this.wacht;
     if (w) {
       const blok = el("div", "kpb-wacht", null, ouder);
@@ -484,7 +664,6 @@ class BordView extends ItemView {
         if (r.oud != null) el("div", "kpb-min", "- " + r.oud, pre);
         el("div", "kpb-plus", "+ " + r.nieuw, pre);
       }
-      if (w.taak) el("div", "kpb-map", "Regel " + w.taak.regel + ": " + (w.taak.nieuw.includes("[x]") ? "afvinken" : "terug naar open"), blok);
       if (w.plan) {
         el("div", "kpb-map", "Verplaatst " + (w.plan.van === w.pad ? "de note" : "de projectmap") + " van " + w.plan.vanMap + " naar " + w.plan.naarMap, blok);
         el("div", "kpb-pad", w.plan.naar, blok);
@@ -500,18 +679,72 @@ class BordView extends ItemView {
       const blok = el("div", "kpb-klaar", null, ouder);
       el("div", null, "Weggeschreven: " + l.wat, blok);
       const p = this.projecten.find(x => x.file.path === l.pad);
-      if (p && l.taak) el("button", null, "Terugzetten", blok).onclick = () => {
-        const t = { file: this.app.vault.getAbstractFileByPath(l.taak.pad), regel: l.taak.regel };
-        if (!t.file) { this.melding = "De note is verplaatst of weg."; this.laatste = null; return this.teken(); }
-        this.stelTaak(p, t, l.taak.oud, l.taak.nieuw);
-      };
-      else if (p) el("button", null, "Terugzetten", blok).onclick = () => { this.laatste = null; this.stel(p, l.terug); };
+      if (p) el("button", null, "Terugzetten", blok).onclick = () => { this.laatste = null; this.stel(p, l.terug); };
     }
+  }
+
+  /* Eén taak in de lijst: vinkje, tekst om te bewerken, en de note waar hij staat */
+  tekenTaak(ul, p, t) {
+    const nu = this.huidig(t), o = ontleed(nu) || { status: t.status };
+    const gewijzigd = !!this.inRij(t);
+    const klaar = o.status === "x" || o.status === "X" || o.status === "-";
+    const li = el("li", (klaar ? "is-klaar" : "") + (gewijzigd ? " is-gewijzigd" : ""), null, ul);
+    const b = el("button", "kpb-vink kpb-vinkknop" + (gewijzigd ? " is-wacht" : ""), o.status === "-" ? "–" : klaar ? "✓" : "", li);
+    b.setAttribute("aria-label", (klaar ? "Terug naar open: " : "Afvinken: ") + t.tekst);
+    b.title = klaar ? "Terug naar open" : "Afvinken";
+    b.onclick = () => this.vink(p, t);
+    const bw = this.bewerk;
+    if (bw && bw.pad === t.file.path && bw.regel === t.regel) return this.tekenBewerk(li, p, t);
+    const tk = el("div", "kpb-taaktekst", null, li);
+    let tekst = taakTekst(nu);
+    if (p.fm.teken) tekst = tekst.split(String(p.fm.teken)).join("").trim();
+    el("span", "kpb-taaknaam", tekst, tk);
+    const meta = el("span", "kpb-taakmeta", null, tk);
+    if (o.prio) el("span", "kpb-prio", o.prio, meta);
+    if (o.datum) {
+      const d = leesDatum(o.datum), k = dagenTot(d);
+      el("span", !klaar && k < 0 ? "kpb-laat" : !klaar && k <= 2 ? "kpb-bijna" : null, "📅 " + kortDatum(d), meta);
+    }
+    if (t.file && t.file !== p.file) el("span", "kpb-bron", t.file.basename, meta);
+    tk.tabIndex = 0;
+    tk.title = "Klik om te bewerken";
+    tk.onclick = () => this.openBewerk(p, t);
+    tk.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); this.openBewerk(p, t); } };
+  }
+
+  tekenBewerk(li, p, t) {
+    const b = this.bewerk;
+    const f = el("div", "kpb-bewerk", null, li);
+    const tx = el("textarea", null, null, f);
+    tx.value = b.tekst; tx.rows = 2; tx.setAttribute("aria-label", "Taaktekst");
+    tx.oninput = () => { b.tekst = tx.value; };
+    const r = el("div", "kpb-bewerkrij", null, f);
+    const d = el("input", null, null, r);
+    d.type = "date"; d.value = b.datum; d.setAttribute("aria-label", "Datum 📅");
+    d.onchange = d.oninput = () => { b.datum = d.value; };
+    const s = el("select", "dropdown", null, r);
+    s.setAttribute("aria-label", "Prio");
+    for (const [v, l] of PRIOS) { const op = el("option", null, l, s); op.value = v; op.selected = v === b.prio; }
+    s.onchange = () => { b.prio = s.value; };
+    const k = el("div", "kpb-knoppen", null, f);
+    el("button", "mod-cta", "Klaarzetten", k).onclick = () => this.bewaarBewerk(p, t);
+    el("button", null, "Annuleren", k).onclick = () => this.sluitBewerk();
+    el("span", "kpb-noot", "Enter zet klaar, Esc annuleert", k);
+    const toets = e => {
+      if (e.key === "Escape") { e.preventDefault(); this.sluitBewerk(); }
+      else if (e.key === "Enter" && !e.shiftKey && (e.target === tx || e.target === d)) { e.preventDefault(); b.tekst = tx.value; b.datum = d.value; this.bewaarBewerk(p, t); }
+    };
+    f.onkeydown = toets;
   }
 
   tekenPaneel(ouder) {
     const p = this.projecten.find(x => x.file.path === this.gekozen);
-    if (!p) { if (this.melding) el("div", "kpb-melding", this.melding, ouder); el("p", "kpb-leeg", "Kies een kaart om de eigenschappen en taken van de note te zien.", ouder); return; }
+    if (!p) {
+      this.tekenRij(ouder);
+      if (this.melding) el("div", "kpb-melding", this.melding, ouder);
+      el("p", "kpb-leeg", "Kies een kaart om de eigenschappen en taken van de note te zien.", ouder);
+      return;
+    }
     el("div", "kpb-paneelnaam", p.naam, ouder);
     el("div", "kpb-pad", p.file.path, ouder);
     el("button", "kpb-knop", "Open note", ouder).onclick = () => this.openNote(p);
@@ -544,28 +777,31 @@ class BordView extends ItemView {
       inp.type = "date"; inp.setAttribute("aria-label", "deadline"); inp.disabled = bezet;
       inp.onchange = () => this.stel(p, { deadline: inp.value });
     }
+    /* Alleen echte taken: open [ ] en [/], en ingeklapt de afgevinkte [x] en vervallen [-].
+       Notities [i], vragen [?] en antwoorden [y] horen niet in deze lijst. */
     ouder = takenBlok;
+    const open = p.taken.filter(isOpen), klaar = p.taken.filter(t => /^[xX-]$/.test(t.status));
+    const overig = p.taken.length - open.length - klaar.length;
     el("h4", null, "Taken, " + p.open + " open", ouder);
-    if (!p.taken.length) el("p", "kpb-leeg", "Geen taken bij dit project.", ouder);
+    if (!open.length) el("p", "kpb-leeg", klaar.length ? "Geen open taken." : "Geen taken bij dit project.", ouder);
     const ul = el("ul", "kpb-taken", null, ouder);
-    /* Open taken eerst, in hun eigen volgorde. Daarna afgevinkt en vervallen. */
-    const gesorteerd = [...p.taken.filter(isOpen), ...p.taken.filter(t => !isOpen(t))];
-    for (const t of gesorteerd) {
-      const li = el("li", t.status === "x" || t.status === "-" ? "is-klaar" : null, null, ul);
-      if (t.status === " " || t.status === "/") {
-        const b = el("button", "kpb-vink kpb-vinkknop", "", li);
-        b.setAttribute("aria-label", "Afvinken: " + t.tekst);
-        b.title = "Afvinken";
-        b.disabled = bezet;
-        b.onclick = () => this.vink(p, t);
-      } else el("span", "kpb-vink", t.status === "x" ? "✓" : t.status === "-" ? "–" : "", li);
-      const tk = el("span", null, t.tekst, li);
-      if (t.file && t.file !== p.file) el("span", "kpb-bron", t.file.basename, tk);
+    for (const t of open) this.tekenTaak(ul, p, t);
+    if (klaar.length) {
+      const det = el("details", "kpb-klaarlijst", null, ouder);
+      det.open = this.klaarOpen;
+      det.ontoggle = () => { this.klaarOpen = det.open; };
+      el("summary", null, "Klaar (" + klaar.length + ")", det);
+      const ul2 = el("ul", "kpb-taken", null, det);
+      for (const t of klaar) this.tekenTaak(ul2, p, t);
     }
+    if (overig > 0) el("p", "kpb-noot kpb-overig", overig + (overig === 1 ? " andere regel" : " andere regels") + ", zoals notities [i] en vragen [?], staan alleen in de note.", ouder);
   }
 
   kies(p) {
-    if (this.gekozen !== p.file.path) { this.wacht = null; this.melding = null; }
+    if (this.gekozen !== p.file.path) {
+      this.wacht = null; this.melding = null;
+      if (this.bewerk) { this.bewerk = null; if (this.uitgesteld) { this.uitgesteld = false; this.gekozen = p.file.path; this.paneelDicht = false; return this.ververs().catch(e => this.toonFout(e)); } }
+    }
     this.gekozen = p.file.path;
     this.paneelDicht = false;
     this.teken();
@@ -603,4 +839,4 @@ module.exports = class KoosProjectbord extends Plugin {
     }
   }
 };
-module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, afvinkRegel, BordView };
+module.exports.__test = { soortVan, taakTekst, linkTekst, verhuisPlan, frontmatterDiff, afvinkRegel, heropenRegel, ontleed, bouwRegel, beschrijf, takenUitTekst, BordView };

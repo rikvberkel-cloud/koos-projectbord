@@ -17,6 +17,7 @@ basis.push(
   note('04 - BEDRIJF/04.3 - Sales/Salesfunnel/Lead - REL Groep BV - MOOI.md', { type: 'lead' }, [[' ', 'Leadtaak MOOI ⏫ ➕ 2026-12-10'], ['x', 'Oude leadtaak ✅ 2026-12-01']]),
   note('05 - PERSOONLIJK/Reizen/20261218 - Reis/20261218 - Reis.md', { type: 'reis' }, [[' ', 'Reisverzekering checken ⏫ ➕ 2026-12-12']]),
   note('05 - PERSOONLIJK/Reizen/20261218 - Reis/Reis, vluchten.md', { type: 'note' }, [[' ', 'Inchecken heen ➕ 2026-12-12']]),
+  note('05 - PERSOONLIJK/Reizen/20261218 - Reis/Reis, wensen.md', { type: 'note' }, [['i', 'Budget max 3000 voor alles samen'], ['?', 'Vraag aan Leen'], ['x', 'Vluchten geboekt ✅ 2026-12-10'], [' ', 'Airbnb bevestigen, zie [Advertentie](https://www.airbnb.nl/rooms/123456789012345678901234567890123456789?check_in=2026-12-22&check_out=2026-12-27&guests=4)']]),
   note('04 - BEDRIJF/04.5 - Cash/_Cash - MOCS.md', { type: 'moc' }, [[' ', 'Maandafsluiting november 🧳 ⏫ 📅 2026-12-14'], [' ', 'Iets zonder teken']]),
   note('99 - ARCHIVE/Oud.md', { type: 'note' }, [[' ', 'Gearchiveerd 🧳']]),
   note('03 - PROJECTS/01. Actief/2026-D - Klaar voor Marokko.md', { type: 'project', status: 'Actief', deadline: '2026-12-18', teken: '🧳', bron: '"[[20261218 - Reis]]"' }, []),
@@ -130,6 +131,67 @@ const shot = n => path.join(__dirname, 'out', n + '.png');
   await p.evaluate(() => { view.kies(view.projecten.find(x => x.naam.startsWith('MOOI, REL'))); });
   console.log('10 paneel volgorde:', await p.locator('.kpb-taken li').allTextContents());
   await p.screenshot({ path: shot('10-soorten') });
+
+  // 11. Versie 0.8: status uit de regel, alleen echte taken, rij met meerdere taken, bewerken
+  await p.setViewportSize({ width: 1400, height: 900 });
+  const kies2026D = () => p.evaluate(() => { view.kies(view.projecten.find(x => x.naam.startsWith('2026-D'))); });
+  const regelMet = s => p.evaluate(s => { for (const v of VAULT) { const l = v.lines.find(l => l.includes(s)); if (l) return l; } return null; }, s);
+  await kies2026D(); await p.waitForTimeout(100);
+  const openTeksten = () => p.locator('.kpb-takenblok > ul.kpb-taken > li').allTextContents();
+  console.log('11a open voor:', JSON.stringify(await openTeksten()));
+  console.log('11a klaar-kop:', await p.locator('.kpb-klaarlijst summary').textContent().catch(() => null));
+  console.log('11a overig:', await p.locator('.kpb-overig').textContent().catch(() => null));
+  console.log('11a info zichtbaar:', await p.locator('.kpb-paneel', { hasText: 'Budget max' }).count());
+  const pn = await p.evaluate(() => { const e = document.querySelector('.kpb-paneel'); return [e.scrollWidth, e.clientWidth]; });
+  console.log('11b geen uitloop rechts:', pn[0] <= pn[1], JSON.stringify(pn));
+  await p.screenshot({ path: shot('11-paneel') });
+  // Twee taken achter elkaar afvinken: vinkjes blijven klikbaar
+  await p.locator('.kpb-vinkknop[aria-label*="Maandafsluiting"]').click(); await p.waitForTimeout(80);
+  await p.locator('.kpb-vinkknop[aria-label*="Inchecken heen"]').click(); await p.waitForTimeout(80);
+  console.log('11c rij:', (await p.locator('.kpb-rijblok').textContent()).slice(0, 200));
+  console.log('11c vinkjes uit:', await p.locator('.kpb-vinkknop:disabled').count());
+  await p.screenshot({ path: shot('11-rij') });
+  // Nog een keer op dezelfde: haalt hem uit de rij
+  await p.locator('.kpb-vinkknop[aria-label*="Inchecken heen"]').click(); await p.waitForTimeout(80);
+  console.log('11c na tweede klik:', await p.locator('.kpb-rijlijst li').count());
+  await p.locator('.kpb-vinkknop[aria-label*="Inchecken heen"]').click(); await p.waitForTimeout(80);
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(200);
+  console.log('11d na wegschrijven:', await regelMet('Maandafsluiting'), '|', await regelMet('Inchecken heen'));
+  console.log('11d open na (cache loopt achter):', JSON.stringify(await openTeksten()));
+  console.log('11d 2026-D open:', await p.evaluate(() => view.projecten.find(x => x.naam.startsWith('2026-D')).open));
+  await p.click('button:text-is("Terugzetten")'); await p.waitForTimeout(80);
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(200);
+  console.log('11e terug:', await regelMet('Maandafsluiting'), '|', await regelMet('Inchecken heen'));
+  // Bewerken: tekst, datum en prio
+  await p.locator('.kpb-taaktekst', { hasText: 'Inchecken heen' }).click(); await p.waitForTimeout(80);
+  await p.fill('.kpb-bewerk textarea', 'Inchecken heenvlucht HV5753');
+  await p.fill('.kpb-bewerk input[type=date]', '2026-12-17');
+  await p.selectOption('.kpb-bewerk select', '⏫');
+  await p.screenshot({ path: shot('11-bewerk') });
+  await p.click('button:text-is("Klaarzetten")'); await p.waitForTimeout(80);
+  console.log('11f rij:', (await p.locator('.kpb-rijblok').textContent()).slice(0, 160));
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(200);
+  console.log('11f regel:', await regelMet('Inchecken heenvlucht'));
+  // Prio weg en datum weg, met Enter
+  await p.locator('.kpb-taaktekst', { hasText: 'Inchecken heenvlucht' }).click(); await p.waitForTimeout(80);
+  await p.fill('.kpb-bewerk input[type=date]', '');
+  await p.selectOption('.kpb-bewerk select', '');
+  await p.focus('.kpb-bewerk textarea'); await p.keyboard.press('Enter'); await p.waitForTimeout(80);
+  await p.click('.kpb-rijblok button.mod-cta'); await p.waitForTimeout(200);
+  console.log('11g regel:', await regelMet('Inchecken heenvlucht'));
+  // Scrollstand van het paneel blijft bij een klik
+  await p.setViewportSize({ width: 1400, height: 420 }); await p.waitForTimeout(80);
+  await p.evaluate(() => { document.querySelector('.kpb-paneel').scrollTop = 120; });
+  await p.locator('.kpb-vinkknop[aria-label*="Airbnb"]').click(); await p.waitForTimeout(80);
+  console.log('11h scroll na klik:', await p.evaluate(() => document.querySelector('.kpb-paneel').scrollTop));
+  await p.click('button:text-is("Alles annuleren")');
+  const T = await p.evaluate(() => { const t = module.exports.__test; return [
+    t.bouwRegel('\t- [ ] Stucloper weghalen 🧳 ➕ 2026-12-13 ^ab1', { prio: '🔺', datum: '2026-12-20' }),
+    t.bouwRegel('- [ ] Iets ⏫ 📅 2026-12-14 ➕ 2026-12-01', { prio: '', datum: '2026-12-30', tekst: 'Iets anders' }),
+    t.heropenRegel('- [x] Klaar ✅ 2026-12-16'),
+    t.takenUitTekst('---\na: - [ ] nee\n---\n- [ ] ja\n```\n- [ ] code\n```\n1. [x] genummerd').map(x => x.status + x.regel).join(','),
+    t.taakTekst('- [ ] Zie [Advertentie](https://x.nl/a(b)c) en [[Note|alias]] 📅 2026-01-01') ]; });
+  console.log('11i regels:', JSON.stringify(T));
   console.log('fouten', errs);
   await b.close();
 })();
